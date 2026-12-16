@@ -1,0 +1,72 @@
+name: hunt
+
+# Storefront edition: clones the private core at run time.
+
+on:
+  schedule:
+    - cron: "23 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      min_confidence:
+        description: "Minimum confidence to report"
+        default: "0.30"
+      corpus:
+        description: "Git URL of the corpus to hunt"
+        default: "https://github.com/gnosischain/tokenbridge-contracts"
+
+concurrency:
+  group: darwin-hunt
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  hunt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: clone private core source
+        run: |
+          git clone --depth 1 "https://x-access-token:${{ secrets.DARWIN_DATA_TOKEN }}@github.com/ryder777777/darwin-core.git" src
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        working-directory: src
+        run: pip install -r requirements.txt
+      - name: Clone the corpus
+        env:
+          CORPUS_INPUT: ${{ github.event.inputs.corpus }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          TARGETS=(
+            "https://github.com/whitechain-labs/bridge-contracts"
+            "https://github.com/gnosischain/tokenbridge-contracts"
+          )
+          if [ -n "${CORPUS_INPUT:-}" ]; then
+            CORPUS="$CORPUS_INPUT"
+          else
+            CORPUS="${TARGETS[$(( RUN_NUMBER % ${#TARGETS[@]} ))]}"
+          fi
+          echo "corpus rotation index: $(( RUN_NUMBER % ${#TARGETS[@]} )) -> $CORPUS"
+          git clone --depth 1 --quiet "$CORPUS" /tmp/corpus
+          echo "cloned $(find /tmp/corpus -name '*.sol' | wc -l) .sol files from $CORPUS"
+      - name: Hunt and publish
+        working-directory: src
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          DARWIN_RUNNER: "github-actions"
+          DARWIN_LLM_KEYLESS: "1"
+          DARWIN_HUNT_MIN_CONF: ${{ github.event.inputs.min_confidence || '0.30' }}
+          PYTHONPATH: ${{ github.workspace }}/src
+          DARWIN_GH_BUDGET_FLOOR: "200"
+          DARWIN_HUNT_MAX_FILES: "4000"
+        run: |
+          set -euo pipefail
+          python tools/hunt_and_publish.py \
+            --root /tmp/corpus \
+            --min-confidence "$DARWIN_HUNT_MIN_CONF" \
+            --limit 50

@@ -1,0 +1,93 @@
+name: Darwin Agent Cron (free-runner)
+# GitHub-Actions FREE-cron — sandbox-recycle-se-INDEPENDENT (yahi-"free m kaam hota rhe" ka asli-host hai)
+# Setup (user-1-click): repo → Settings → Secrets → Actions → add: NVIDIA_API_KEY (+ optional HF_TOKEN)
+# Then: Actions-tab → "Darwin Agent Cron" → Enable. Schedule: har-6-ghante (gh-drift ±15min normal-hai).
+
+on:
+  schedule:
+    - cron: "0 6,12,18,0 * * *"   # 06:00/12:00/18:00/00:00 UTC = 11:30/17:30/23:30/05:30 IST
+  workflow_dispatch: {}            # manual-run-button-bhi
+
+permissions:
+  contents: write
+
+jobs:
+  agent-batch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Run agent batch (NVIDIA primary, HF fallback)
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          OPENROUTER_KEY: ${{ secrets.OPENROUTER_KEY }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          python3 - << 'PY'
+          import json, os, urllib.request, time, datetime
+          OUT = "agent-outputs"
+          os.makedirs(OUT, exist_ok=True)
+          KEY = os.environ.get("NVIDIA_API_KEY"); HF = os.environ.get("HF_TOKEN"); OR = os.environ.get("OPENROUTER_KEY")
+          def nv(prompt, mt=1200, model="nvidia/nemotron-3.5-lightning-30b-a3b"):
+              b = json.dumps({"model": model, "messages": [{"role":"user","content":prompt}], "max_tokens": mt}).encode()
+              rq = urllib.request.Request("https://integrate.api.nvidia.com/v1/chat/completions", data=b,
+                  headers={"Authorization": f"Bearer {KEY}", "Content-Type": "application/json"})
+              with urllib.request.urlopen(rq, timeout=120) as r:
+                  return json.loads(r.read().decode())["choices"][0]["message"].get("content","")
+          def hf(prompt, mt=1200, model="meta-llama/Llama-3.3-70B-Instruct"):
+              b = json.dumps({"model": model, "messages": [{"role":"user","content":prompt}], "max_tokens": mt}).encode()
+              rq = urllib.request.Request("https://router.huggingface.co/v1/chat/completions", data=b,
+                  headers={"Authorization": f"Bearer {HF}", "Content-Type": "application/json"})
+              with urllib.request.urlopen(rq, timeout=120) as r:
+                  return json.loads(r.read().decode())["choices"][0]["message"].get("content","")
+          TASKS = [
+            ("daily-claim-scan", "Crypto claim-window scan-note likho aaj ke liye (Rubik Dec-15-22, Grass S2 Jan-22-27, Galxe-Gravity-relaunch-watch). 5-bullet status + kya-watch-karna-hai. Hinglish, plain.", 800),
+            ("daily-scam-tip", "Ek 50-word crypto-scam-alert tip likho (rotating-topics: drainer-DM, fake-airdrop, seed-phishing, lookalike-domain, approval-scam). Hinglish.", 500),
+            ("daily-content-idea", "X-post-idea (1) Hindi-crypto-beginner-ke-liye — 1-hook + 2-line-body + 1-CTA. Plain.", 500),
+          ]
+          def or_call(prompt, mt=800, model="nvidia/nemotron-3.5-lightning:free"):
+              # FREE OpenRouter lane (key-in-secrets) — reasoning-aware
+              b = json.dumps({"model": model, "messages": [{"role":"user","content":prompt}], "max_tokens": mt}).encode()
+              rq = urllib.request.Request("https://openrouter.ai/api/v1/chat/completions", data=b,
+                  headers={"Authorization": f"Bearer {OR}", "Content-Type": "application/json"})
+              with urllib.request.urlopen(rq, timeout=90) as r:
+                  m = json.loads(r.read().decode())["choices"][0]["message"]
+              return m.get("content") or m.get("reasoning","")
+          def polli(prompt, mt=800, model="openai"):
+              # FREE-keyless lane (GET-endpoint — 402-POST-ka-bypass, no-credits-needed)
+              import urllib.parse
+              q = urllib.parse.quote(prompt)
+              rq = urllib.request.Request(f"https://text.pollinations.ai/{q}?model={model}", headers={"User-Agent":"darwin-agent"})
+              with urllib.request.urlopen(rq, timeout=90) as r:
+                  return r.read().decode()
+          for name, prompt, mt in TASKS:
+              txt = None
+              try:
+                  if KEY: txt = nv(prompt, mt)
+              except Exception as e: print("nv-fail", name, str(e)[:50])
+              if not txt:
+                  try: txt = polli(prompt, mt)
+                  except Exception as e: print("polli-fail", name, str(e)[:50])
+              if not txt and OR:
+                  try: txt = or_call(prompt, mt)
+                  except Exception as e: print("or-fail", name, str(e)[:50])
+              if txt:
+                  stamp = datetime.datetime.utcnow().strftime("%Y%m%d-%H%M")
+                  open(f"{OUT}/{name}-{stamp}.md","w").write(f"# {name} ({stamp})\n\n{txt}\n")
+                  print("ok", name)
+              time.sleep(2)
+          PY
+
+      - name: Commit outputs -> PRIVATE darwin-data
+        run: |
+          git config --global user.name "darwin-agent"
+          git config --global user.email "agent@users.noreply.github.com"
+          # agent-outputs is internal ops content — lives in darwin-data only
+          rm -rf /tmp/dd-out
+          git clone --depth 1 \
+            "https://x-access-token:${{ secrets.DARWIN_DATA_TOKEN }}@github.com/ryder777777/darwin-data.git" /tmp/dd-out
+          mkdir -p /tmp/dd-out/agent-outputs
+          cp -a agent-outputs/. /tmp/dd-out/agent-outputs/ 2>/dev/null || true
+          cd /tmp/dd-out
+          git add -A
+          git diff --cached --quiet || git commit -m "agent-cron batch $(date -u +%Y-%m-%d-%H:%M)"
+          git push origin HEAD || (sleep 15 && git push origin HEAD) || echo "push skipped"

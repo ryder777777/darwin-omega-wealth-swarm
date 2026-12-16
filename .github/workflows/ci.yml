@@ -1,0 +1,45 @@
+name: ci
+
+# Storefront edition: source of truth = PRIVATE ryder777777/darwin-core.
+# This workflow only holds the trigger + gate; the code is cloned at run time.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/ci.yml"
+  pull_request:
+  workflow_dispatch: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: clone private core source
+        run: |
+          git clone --depth 1 "https://x-access-token:${{ secrets.DARWIN_DATA_TOKEN }}@github.com/ryder777777/darwin-core.git" src
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        working-directory: src
+        run: pip install -r requirements-dev.txt ruff
+      - name: Undefined names (F821, F811)
+        working-directory: src
+        run: ruff check darwin scripts app.py --select F821,F811 --output-format=concise
+      - name: Tests
+        working-directory: src
+        run: pytest -q
+      - name: Import smoke test
+        working-directory: src
+        env:
+          DARWIN_DISABLE_LOOPS: "1"
+          DARWIN_DATA_DIR: /tmp/darwin-ci
+          DARWIN_ADMIN_KEY: ci-key
+        run: |
+          python -c "from darwin.api import create_app; create_app(); print('app imports clean')"

@@ -1,0 +1,35 @@
+name: mcp-registry
+
+# Publish Darwin's remote MCP server to the official MCP registry
+# (registry.modelcontextprotocol.io) via GitHub Actions OIDC — no personal
+# token, no browser login. One publish here makes Glama, mcp.directory and
+# PulseMCP import the listing automatically (they crawl the registry).
+# Run manually (workflow_dispatch) after server.json changes.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write   # required for mcp-publisher login github-oidc
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install mcp-publisher
+        run: |
+          curl -sSL https://github.com/modelcontextprotocol/registry/releases/download/v1.8.32/mcp-publisher_linux_amd64.tar.gz -o /tmp/mcp-pub.tgz
+          tar xzf /tmp/mcp-pub.tgz -C /tmp mcp-publisher
+          install -m 0755 /tmp/mcp-publisher "$RUNNER_TEMP/mcp-publisher"
+
+      - name: Validate server.json
+        run: $RUNNER_TEMP/mcp-publisher validate server.json
+
+      - name: Login (GitHub OIDC)
+        run: $RUNNER_TEMP/mcp-publisher login github-oidc
+
+      - name: Publish
+        run: $RUNNER_TEMP/mcp-publisher publish server.json

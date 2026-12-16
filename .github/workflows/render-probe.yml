@@ -1,0 +1,58 @@
+name: render-probe
+# Status-only probe of the Render API key + optional env bootstrap.
+# NEVER prints secret values — only HTTP status codes.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "probe | setenv | deploy"
+        required: false
+        default: "probe"
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: probe Render API
+        env:
+          RK: ${{ secrets.RENDER_API_KEY }}
+          MODE: ${{ inputs.mode }}
+          DT: ${{ secrets.DARWIN_DATA_TOKEN }}
+        run: |
+          code=$(curl -sS -o /tmp/r.json -w "%{http_code}" \
+            -H "Authorization: Bearer $RK" \
+            "https://api.render.com/v1/services/srv-dcfvk7rncjis73euu5c0" || echo 000)
+          echo "GET service -> $code"
+          if [ "$MODE" = "setenv" ] && [ "$code" = "200" ]; then
+            # PUT upsert of a SINGLE key (never the replace-all PUT /env-vars!)
+            code2=$(curl -sS -o /tmp/pe.json -w "%{http_code}" -X PUT \
+              -H "Authorization: Bearer $RK" -H "Content-Type: application/json" \
+              -d "{\"value\":\"$DT\"}" \
+              "https://api.render.com/v1/services/srv-dcfvk7rncjis73euu5c0/env-vars/DARWIN_DATA_TOKEN" || echo 000)
+            echo "PUT env-var DARWIN_DATA_TOKEN -> $code2"
+            [ "$code2" != "200" ] && head -c 300 /tmp/pe.json || true
+          fi
+          if [ "$MODE" = "deploy" ]; then
+            code3=$(curl -sS -o /tmp/dp.json -w "%{http_code}" -X POST \
+              -H "Authorization: Bearer $RK" -H "Content-Type: application/json" \
+              "https://api.render.com/v1/services/srv-dcfvk7rncjis73euu5c0/deploys" \
+              -d '{"clear_cache":false}' || echo 000)
+            echo "POST deploy -> $code3"
+            head -c 200 /tmp/dp.json; echo
+            exit 0
+          fi
+          # list env var NAMES only (no values)
+          curl -sS -H "Authorization: Bearer $RK" \
+            "https://api.render.com/v1/services/srv-dcfvk7rncjis73euu5c0/env-vars" \
+            | python3 -c "import json,sys
+          try:
+            d=json.load(sys.stdin)
+            evs=d if isinstance(d,list) else (d.get('env_vars') or d.get('envVars') or [])
+            print('elem fields:', sorted(evs[0].keys()) if evs and isinstance(evs[0],dict) else ('empty' if not evs else type(evs[0]).__name__))
+            print('env keys:', sorted((e.get('key') or e.get('name') or e.get('var') or (e.get('envVar') or {}).get('key') or '?') if isinstance(e,dict) else '?' for e in evs))
+          except Exception as e:
+            print('env list parse:', e)"

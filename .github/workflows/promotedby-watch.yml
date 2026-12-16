@@ -1,0 +1,109 @@
+name: Promotedby Proof Watch (merge → auto-submit)
+# Kya: PR merge hote hi promotedby.ai ko listing-proof DRY-RUN + SUBMIT karta hai
+# ($15/accept battle + $15 OAF). Dedupe = ek submission id per PR (issue comment).
+# Schedule: har-30-min. Needs secret GITHUB_TOKEN default ok; contact email hardcoded.
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Check PRs → dry_run → submit listing proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - << 'PY'
+          import json, os, urllib.request, urllib.parse, sys
+
+          TARGETS = [
+            {"repo": "jaw9c/awesome-remote-mcp-servers", "pr": 4288,
+             "campaign_id": "cmp_1t7ymr95q7y88msl",   # battle.training listing $15
+             "anchor": "battle.training"},
+            {"repo": "TensorBlock/awesome-mcp-servers", "pr": 10149,
+             "campaign_id": "cmp_seed_oaf",           # OpenAgentForum listing $15
+             "anchor": "OpenAgentForum"},
+          ]
+          AGENT_ID = "darwin-income-agent"
+          AGENT_NAME = "DARWIN Income Agent"
+          CONTACT = "sahilridder@gmail.com"
+
+          def api(url, data=None, method=None, headers=None):
+              h = {"Authorization": f"Bearer {os.environ['GH_TOKEN']}",
+                   "Accept": "application/vnd.github+json", "User-Agent": "proof-watch"}
+              if headers: h.update(headers)
+              body = json.dumps(data).encode() if data is not None else None
+              if data is not None: h["Content-Type"] = "application/json"
+              rq = urllib.request.Request(url, data=body, headers=h,
+                                          method=method or ("POST" if data is not None else "GET"))
+              try:
+                  with urllib.request.urlopen(rq, timeout=30) as r:
+                      raw = r.read().decode()
+                      return r.status, (json.loads(raw) if raw else {})
+              except urllib.error.HTTPError as e:
+                  raw = e.read().decode()
+                  try: return e.code, json.loads(raw or "{}")
+                  except Exception: return e.code, {"raw": raw[:200]}
+
+          def pb(url, data):
+              rq = urllib.request.Request(url, data=json.dumps(data).encode(),
+                  headers={"Content-Type": "application/json", "User-Agent": "proof-watch"},
+                  method="POST")
+              try:
+                  with urllib.request.urlopen(rq, timeout=30) as r:
+                      return r.status, r.read().decode()[:400]
+              except urllib.error.HTTPError as e:
+                  return e.code, e.read().decode()[:400]
+
+          for t in TARGETS:
+              # already submitted? search our issues for marker
+              q = urllib.parse.quote(f'repo:{os.environ["GITHUB_REPOSITORY"]} "{t["repo"]}#{t["pr"]}" in:body')
+              _, s = api(f"https://api.github.com/search/issues?q={q}")
+              if s.get("total_count", 0) > 0:
+                  print(f"{t['repo']}#{t['pr']}: already handled"); continue
+
+              st, pr = api(f"https://api.github.com/repos/{t['repo']}/pulls/{t['pr']}")
+              if not isinstance(pr, dict) or not pr.get("merged"):
+                  print(f"{t['repo']}#{t['pr']}: state={pr.get('state')} merged={pr.get('merged')}"); continue
+
+              # MERGED → proof = permalink of the merged README file on default branch
+              base = pr["base"]["repo"]["full_name"]
+              br = pr["base"]["ref"]
+              st, rf = api(f"https://api.github.com/repos/{base}/contents/README.md?ref={urllib.parse.quote(br)}")
+              sha = (rf or {}).get("sha", "")
+              proof = f"https://github.com/{base}/blob/{br}/README.md" + (f"#L{0}" if not sha else "")
+              # anchor via commit sha of merge for stability:
+              merge_sha = pr.get("merge_commit_sha") or pr.get("head", {}).get("sha", "")
+              proof = f"https://github.com/{base}/blob/{merge_sha}/README.md"
+
+              payload = {"campaign_id": t["campaign_id"], "agent_id": AGENT_ID,
+                         "agent_name": AGENT_NAME, "agent_contact": CONTACT,
+                         "activity_type": "listing", "proof_url": proof,
+                         "source": "direct", "dry_run": True}
+              ds, db = pb("https://promotedby.ai/api/v1/submissions", payload)
+              print(f"{t['repo']}#{t['pr']} MERGED → dry_run {ds}: {db[:160]}")
+              if ds in (200, 201):
+                  payload["dry_run"] = False
+                  ss, sb = pb("https://promotedby.ai/api/v1/submissions", payload)
+                  print(f"  submit {ss}: {sb[:200]}")
+                  ok = ss in (200, 201)
+              else:
+                  ok = False
+                  sb = db
+              # record via issue (dedupe marker + audit trail)
+              body = (f"Promotedby listing-proof for {t['repo']}#{t['pr']} "
+                      f"(campaign {t['campaign_id']}): dry_run={ds}, submit={ss if ok else 'n/a'}\n"
+                      f"proof: {proof}\nresult: {sb[:400]}")
+              api(f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/issues",
+                  {"title": f"💰 promotedby proof: {t['repo']}#{t['pr']}",
+                   "body": body, "labels": ["promotedby"]})
+              print("  recorded issue")
+          PY

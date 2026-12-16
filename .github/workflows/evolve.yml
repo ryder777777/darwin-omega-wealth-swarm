@@ -1,0 +1,66 @@
+name: evolve
+
+# Storefront edition: code from PRIVATE darwin-core; evidence -> PRIVATE darwin-data;
+# self-edit code commits back to darwin-core (never to this public storefront).
+
+on:
+  schedule:
+    - cron: "45 4 * * *"      # daily 04:45 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  evolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: clone private core source
+        run: |
+          git clone "https://x-access-token:${{ secrets.DARWIN_DATA_TOKEN }}@github.com/ryder777777/darwin-core.git" src
+      - name: restore private data store (darwin-data)
+        run: |
+          git clone --depth 1 \
+            "https://x-access-token:${{ secrets.DARWIN_DATA_TOKEN }}@github.com/ryder777777/darwin-data.git" data
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: install
+        working-directory: src
+        run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: run one evolution cycle
+        working-directory: src
+        env:
+          GITHUB_TOKEN: ${{ secrets.DARWIN_DATA_TOKEN }}
+          DARWIN_MEMORY_REPO: ryder777777/darwin-core
+          DARWIN_LLM_KEYLESS: "1"
+          DARWIN_SKILL_STATE: ${{ github.workspace }}/data/skill_state.json
+        run: |
+          mkdir -p ../data
+          python scripts/run_evolution_once.py | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: gate - full suite must pass before any self-edit ships
+        working-directory: src
+        run: python -m pytest -q -p no:cacheprovider
+      - name: commit evidence (log + skill state + any applied self-edit)
+        run: |
+          git config --global user.name "ryder777777"
+          git config --global user.email "sahilridder@gmail.com"
+          # data/ evidence -> PRIVATE darwin-data
+          if [ -d data/.git ]; then
+            (cd data && git add -A && \
+             git commit -m "evolve: daily cycle artifacts (log/skill-state)" || true && \
+             (git push origin HEAD || (sleep 15 && git push origin HEAD) || echo "data push skipped"))
+          fi
+          # self-edit code -> PRIVATE darwin-core main
+          cd src
+          for f in darwin/brain/evolved_skills.py darwin/brain/evolver_heuristics.py; do
+            git add -f "$f" 2>/dev/null || true
+          done
+          if git diff --cached --quiet; then
+            echo "nothing to commit" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git commit -m "evolve: daily cycle artifacts (log/skill-state/self-edit)"
+          git pull --rebase origin main || true
+          git push || (sleep 15 && git pull --rebase origin main && git push) || echo "push skipped after retry"

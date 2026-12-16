@@ -1,0 +1,82 @@
+name: income
+
+# Storefront edition: code comes from PRIVATE ryder777777/darwin-core,
+# paid data from PRIVATE ryder777777/darwin-data. Nothing paid/data lives here.
+
+on:
+  schedule:
+    - cron: "53 5 * * *"   # content: weekly intel note refresh
+    - cron: "37 4 * * 1"   # pack: fingerprint pack rebuild
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "comma-separated streams (default: all once-passes)"
+        required: false
+        default: ""
+
+concurrency:
+  group: darwin-income
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  streams:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: clone private core source
+        run: |
+          git clone --depth 1 "https://x-access-token:${{ secrets.DARWIN_DATA_TOKEN }}@github.com/ryder777777/darwin-core.git" src
+      - name: restore private data store (darwin-data)
+        run: |
+          git clone --depth 1 \
+            "https://x-access-token:${{ secrets.DARWIN_DATA_TOKEN }}@github.com/ryder777777/darwin-data.git" data
+          echo "restored: $(find data -type f | wc -l) files"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: install
+        working-directory: src
+        run: pip install -r requirements.txt
+      - name: pick schedule by cron
+        id: pick
+        run: |
+          case "${GITHUB_EVENT_NAME}:${GITHUB_SCHEDULE:-}" in
+            "schedule:3,13,23,33,43,53 * * * *"*) ONLY="bounty-drafts,catalog-ping,catalog-snapshot,payment-probe";;
+            "schedule:53 5 * * *"*)   ONLY="content-engine,ledger-reporter";;
+            "schedule:37 4 * * 1"*)   ONLY="pack-builder";;
+            "schedule:29 * * * *"*)   ONLY="watchlist";;
+            *)                        ONLY="${{ github.event.inputs.only }}";;
+          esac
+          echo "only=$ONLY" >> "$GITHUB_OUTPUT"
+      - name: run streams
+        working-directory: src
+        env:
+          DARWIN_INCOME_LEDGER: ${{ github.workspace }}/data/income_ledger.jsonl
+          DARWIN_INCOME_URL: ${{ vars.DARWIN_INCOME_URL }}
+          DARWIN_FINDINGS_FEED: ${{ vars.DARWIN_FINDINGS_FEED }}
+          DARWIN_AFFILIATES: ${{ vars.DARWIN_AFFILIATES }}
+        run: |
+          DATA="${{ github.workspace }}/data"
+          mkdir -p "$DATA/packs" "$DATA/bounty_drafts" "$DATA/content" "$DATA/reports" "$DATA/catalog"
+          export DARWIN_FINDINGS_FEED="${DARWIN_FINDINGS_FEED:-$DATA/findings.jsonl}"
+          export DARWIN_INCOME_URL="${DARWIN_INCOME_URL:-https://darwin-income.onrender.com}"
+          export DARWIN_PACK_DIR="$DATA/packs"
+          export DARWIN_DRAFT_DIR="$DATA/bounty_drafts"
+          export DARWIN_CONTENT_DIR="$DATA/content"
+          export DARWIN_REPORT_DIR="$DATA/reports"
+          export DARWIN_CATALOG_DIR="$DATA/catalog"
+          export DARWIN_WATCHLIST_DIR="$DATA/watchlist"
+          python -m darwin.income.streams --once --only "${{ steps.pick.outputs.only }}"
+          echo "### Darwin income streams" >> "$GITHUB_STEP_SUMMARY"
+          python -m darwin.income.agent_client >> "$GITHUB_STEP_SUMMARY" || true
+      - name: commit artifacts (drafts/packs/notes/ledger) -> darwin-data
+        run: |
+          git config --global user.name "ryder777777"
+          git config --global user.email "sahilridder@gmail.com"
+          cd data
+          git add -A
+          git commit -m "income(streams): runner artifacts" || echo "nothing to commit"
+          git push origin HEAD || (sleep 15 && git push origin HEAD) || echo "push skipped after retry"

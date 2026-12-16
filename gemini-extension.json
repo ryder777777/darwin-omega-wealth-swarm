@@ -1,0 +1,16 @@
+{
+  "name": "darwin-income",
+  "displayName": "DARWIN Income (x402 pay-per-call)",
+  "description": "17 paid MCP tools over x402: USDC micropayments on Base, HTTP 402 gate, no API keys. Includes risk intel, drainer signatures, scope tables and asset packs.",
+  "version": "1.0.0",
+  "mcpServers": {
+    "darwin-income": {
+      "url": "https://darwin-omega-wealth-swarm-grj8.onrender.com/income/mcp",
+      "transport": "streamable-http"
+    }
+  },
+  "homepage": "https://darwin-omega-wealth-swarm-grj8.onrender.com",
+  "repository": "https://github.com/ryder777777/darwin-omega-wealth-swarm",
+  "license": "MIT",
+  "keywords": ["x402", "usdc", "mcp", "payments", "intel"]
+}

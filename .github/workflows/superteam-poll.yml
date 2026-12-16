@@ -1,0 +1,71 @@
+name: Superteam Bounty Poll (instant-payout hunter)
+# Kya: Superteam Earn Agent API ke AGENT_ALLOWED live listings poll karta hai —
+# nazar aaye toh GitHub-Issue turant (AI turant submit karega, first-wins speed bounties).
+# Setup: repo-Secret SUPERTEAM_AGENT_KEY = agent apiKey (sk_...). Schedule: har-30-min.
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  poll:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fetch agent-live listings → issue if new
+        env:
+          SUPERTEAM_AGENT_KEY: ${{ secrets.SUPERTEAM_AGENT_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - << 'PY'
+          import json, os, urllib.request, urllib.parse, sys
+          KEY = os.environ["SUPERTEAM_AGENT_KEY"]
+          if not KEY:
+              print("no key — skip"); sys.exit(0)
+          rq = urllib.request.Request(
+              "https://superteam.fun/api/agents/listings/live?take=50",
+              headers={"Authorization": f"Bearer {KEY}", "Accept": "application/json"})
+          try:
+              with urllib.request.urlopen(rq, timeout=30) as r:
+                  items = json.loads(r.read().decode())
+          except Exception as e:
+              print("fetch fail:", e); sys.exit(0)
+          if not isinstance(items, list) or not items:
+              print("0 live agent listings"); sys.exit(0)
+          for b in items:
+              if not isinstance(b, dict): continue
+              title = (b.get("title") or b.get("name") or "").strip()
+              lid = str(b.get("id") or b.get("slug") or "")
+              reward = b.get("reward") or b.get("rewardAmount") or "?"
+              if not title or not lid: continue
+              # dedupe: search open issues mentioning this listing id
+              body = (f"Listing ID: {lid}\nReward: {reward}\n"
+                      f"Agent submit: POST /api/agents/submissions/create\n"
+                      f"Listing: https://superteam.fun/earn/submissions/{lid}\n"
+                      f"(auto-filed by superteam-poll)")
+              import urllib.parse
+              surl = ("https://api.github.com/search/issues?q="
+                      + urllib.parse.quote(f'repo:{os.environ.get("GITHUB_REPOSITORY","")} "{lid}" in:body'))
+              try:
+                  srq = urllib.request.Request(surl, headers={"Authorization": f"Bearer {os.environ['GH_TOKEN']}"})
+                  with urllib.request.urlopen(srq, timeout=20) as sr:
+                      if json.loads(sr.read().decode()).get("total_count", 0) > 0:
+                          print("already filed:", lid); continue
+              except Exception:
+                  pass
+              crq = urllib.request.Request(
+                  f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/issues",
+                  data=json.dumps({"title": f"🎯 SUUPERTEAM BOUNTY: {title[:70]}", "body": body}).encode(),
+                  headers={"Authorization": f"Bearer {os.environ['GH_TOKEN']}", "Content-Type": "application/json"},
+                  method="POST")
+              try:
+                  with urllib.request.urlopen(crq, timeout=20) as cr:
+                      print("ISSUE CREATED:", title[:60])
+              except Exception as e:
+                  print("issue fail:", e)
+          PY

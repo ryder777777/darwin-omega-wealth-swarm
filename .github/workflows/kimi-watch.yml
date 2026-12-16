@@ -1,0 +1,38 @@
+name: Kimi Promo Watch
+
+# Storefront edition: clones the private core at run time.
+
+on:
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kimi-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: clone private core source
+        run: |
+          git clone --depth 1 "https://x-access-token:${{ secrets.DARWIN_DATA_TOKEN }}@github.com/ryder777777/darwin-core.git" src
+      - name: Probe all kimi routes
+        id: probe
+        working-directory: src
+        run: |
+          chmod +x scripts/kimi_promo_watch.sh
+          bash scripts/kimi_promo_watch.sh; RC=$?
+          echo "rc=$RC" >> "$GITHUB_OUTPUT"
+          exit 0
+      - name: Verdict summary
+        run: |
+          if [ "${{ steps.probe.outputs.rc }}" = "42" ]; then
+            echo "## 🚨 FREE KIMI DETECTED — wires are ready, flip them now" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "## 🔒 No free kimi yet (all routes gated — expected)" >> "$GITHUB_STEP_SUMMARY"
+          fi

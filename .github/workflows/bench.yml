@@ -1,0 +1,61 @@
+name: weekly arc bench
+
+# Storefront edition: code from PRIVATE darwin-core; results committed there.
+
+on:
+  schedule:
+    - cron: "23 3 * * 1"      # Mondays 03:23 UTC
+  workflow_dispatch: {}
+
+concurrency:
+  group: arc-bench
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    steps:
+      - name: clone private core source
+        run: |
+          git clone "https://x-access-token:${{ secrets.DARWIN_DATA_TOKEN }}@github.com/ryder777777/darwin-core.git" src
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download ARC-AGI-2 public set
+        run: |
+          curl -sL --max-time 120 -o /tmp/arc2.zip https://codeload.github.com/arcprize/ARC-AGI-2/zip/refs/heads/main
+          unzip -q /tmp/arc2.zip "ARC-AGI-2-main/data/training/*" -d /tmp/
+          ls /tmp/ARC-AGI-2-main/data/training | head -2
+      - name: Diagnose direct mode
+        working-directory: src
+        env:
+          DARWIN_SECRETS_B64: ${{ secrets.DARWIN_SECRETS_B64 }}
+        run: |
+          echo "$DARWIN_SECRETS_B64" | base64 -d > /tmp/dsec.sh
+          set -a; source /tmp/dsec.sh; set +a
+          echo "groq key present: $([ -n "$GROQ_API_KEY" ] && echo yes || echo no)"
+      - name: Run bench batch (direct-Groq, tunnel-independent)
+        working-directory: src
+        env:
+          DARWIN_ADMIN_KEY: ${{ secrets.DARWIN_ADMIN_KEY }}
+          DARWIN_SECRETS_B64: ${{ secrets.DARWIN_SECRETS_B64 }}
+        run: |
+          echo "$DARWIN_SECRETS_B64" | base64 -d > /tmp/dsec.sh
+          set -a; source /tmp/dsec.sh; set +a
+          export DARWIN_DIRECT_SWARM=1
+          export DARWIN_KILO_ENABLED=1 DARWIN_LLM7_ENABLED=1
+          export DARWIN_LLM_POLLINATIONS=1 DARWIN_LLM_KEYLESS=1 DARWIN_OVH_FREE_ENABLED=1
+          SEED=$(( (GITHUB_RUN_NUMBER % 100) ))
+          python scripts/bench_arc_code.py --split training --tasks 4 --k 8 --timeout 150 --seed "$SEED"
+      - name: Commit results
+        run: |
+          git config --global user.name "ryder777777"
+          git config --global user.email "sahilridder@gmail.com"
+          cd src
+          git add bench/
+          git commit -m "bench(weekly): ARC training batch from runner [skip ci]" || echo "nothing to commit"
+          git pull --rebase origin main || true
+          git push || (sleep 15 && git pull --rebase origin main && git push) || echo "push skipped after retry"

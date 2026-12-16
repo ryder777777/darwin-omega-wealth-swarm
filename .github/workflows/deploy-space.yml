@@ -1,0 +1,34 @@
+name: deploy hugging face space
+
+# Storefront edition: clones the private core at run time.
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-space-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: clone private core source
+        run: |
+          git clone --depth 1 "https://x-access-token:${{ secrets.DARWIN_DATA_TOKEN }}@github.com/ryder777777/darwin-core.git" src
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install hub
+        run: pip install "huggingface_hub>=0.23"
+      - name: Publish static console
+        working-directory: src
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          SPACE_ID: ${{ secrets.SPACE_ID }}
+          API_BASE: ${{ vars.DARWIN_API_URL || vars.DARWIN_TUNNEL_URL || secrets.DARWIN_URL }}
+        run: |
+          if [ -z "$HF_TOKEN" ] || [ -z "$SPACE_ID" ] || [ -z "$API_BASE" ]; then
+            echo "HF_TOKEN, SPACE_ID or DARWIN_URL secret missing — skipping Space publish"; exit 0
+          fi
+          python scripts/publish_static_space.py

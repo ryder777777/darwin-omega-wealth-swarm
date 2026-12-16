@@ -1,0 +1,59 @@
+name: render-deploy
+
+# Manual Render deploy trigger (2026-12-14): the API service (srv-dcfvk7rncjis73euu5c0)
+# has no git auto-deploy; this workflow is the autonomous replacement for the
+# Render PAT that used to live in chat. Uses the RENDER_API_KEY repo secret
+# (same key quota-guard.yml reads with). Dispatch it after any push that must
+# reach the live service; ~45-90s for a cached-image redeploy.
+#
+# POST /v1/services/{id}/deploys body {} -> 201 {deploy:{id}}, then poll
+# GET /v1/services/{id}/deploys?limit=1 until status == "succeeded".
+
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Leak-guard companion: data/ moved to the private darwin-data repo.
+      # Until Render has DARWIN_DATA_TOKEN set (boot bootstrap), a redeploy
+      # would clone the public repo WITHOUT paid assets and break the
+      # income endpoints. Remove this marker only after env is confirmed.
+      - name: data bootstrap guard
+        run: |
+          if [ -f DATA-BOOTSTRAP-PENDING ]; then
+            echo "::error::DATA-BOOTSTRAP-PENDING present: set DARWIN_DATA_TOKEN on Render first, then delete this marker."
+            exit 1
+          fi
+      - name: Trigger Render deploy
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+        run: |
+          set -euo pipefail
+          : "${RENDER_API_KEY:?RENDER_API_KEY secret missing}"
+          RESP=$(curl -sS -X POST \
+            -H "Authorization: Bearer $RENDER_API_KEY" \
+            -H "Content-Type: application/json" \
+            -d '{}' \
+            "https://api.render.com/v1/services/srv-dcfvk7rncjis73euu5c0/deploys")
+          echo "$RESP"
+          DEPLOY_ID=$(printf '%s' "$RESP" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('id') or d.get('deploy',{}).get('id',''))" 2>/dev/null || true)
+          if [ -z "$DEPLOY_ID" ]; then
+            echo "::error::Render deploy not accepted"
+            exit 1
+          fi
+          echo "deploy: $DEPLOY_ID"
+          for i in $(seq 1 40); do
+            sleep 15
+            ST=$(curl -sS -H "Authorization: Bearer $RENDER_API_KEY" \
+              "https://api.render.com/v1/services/srv-dcfvk7rncjis73euu5c0/deploys?limit=1" \
+              | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('deploys',[{}])[0].get('status',''))" 2>/dev/null || echo unknown)
+            echo "poll $i: $ST"
+            case "$ST" in
+              succeeded) echo "deploy succeeded"; exit 0 ;;
+              failed|canceled) echo "::error::deploy $ST"; exit 1 ;;
+            esac
+          done
+          echo "::warning::deploy still in progress after 10m"

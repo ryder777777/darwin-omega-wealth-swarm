@@ -1,0 +1,102 @@
+name: quota guard
+
+# LIMITS-FULL-NA-HO (2026-12-14): automated daily check so NO free limit can
+# silently run out. Two jobs, one cheap run/day (~1 min):
+#   1. Render  : services must stay exactly 1, plan free, not suspended
+#                (750 h/mo is workspace-wide — a 2nd service = instant over;
+#                 suspension = we must know the same day)
+#   2. Actions : current-month minutes must stay under 1800/2000 (90%)
+#                (path filters keep burn ~1850 projected; this is the alarm)
+# Failure = job red (GitHub emails repo owner) + a QUOTA ALERT issue in the
+# repo so it cannot be missed. UptimeRobot separately alerts on Render-down.
+
+on:
+  # DISABLED 2026-12-16: repo is PUBLIC now (unlimited free Actions) — the
+  # private2000-min budget no longer applies to this repo. Re-enable only if
+  # the repo goes private again. Manual dispatch still works below.
+  # schedule:
+  #   - cron: "17 6 * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: quota-guard
+  cancel-in-progress: false
+
+jobs:
+  render-guard:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Render — exactly1 service, plan free, not suspended
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+        run: |
+          set -uo pipefail
+          fail=0
+          RESP=$(curl -sS -H "Authorization: Bearer $RENDER_API_KEY" "https://api.render.com/v1/services?limit=100")
+          COUNT=$(printf '%s' "$RESP" | python3 -c "import json,sys;d=json.load(sys.stdin);print(len(d if isinstance(d,list) else d.get('services',[])))" 2>/dev/null || echo "-1")
+          echo "services=$COUNT"
+          if [ "$COUNT" != "1" ]; then
+            echo "::error::QUOTA RISK: Render services=$COUNT (must be exactly1 — 750h shared)"
+            fail=1
+          fi
+          DET=$(curl -sS -H "Authorization: Bearer $RENDER_API_KEY" "https://api.render.com/v1/services/srv-dcfvk7rncjis73euu5c0")
+          PLAN=$(printf '%s' "$DET" | python3 -c "import json,sys;d=json.load(sys.stdin);s=d.get('service',d);det=s.get('serviceDetails') or {};print(det.get('plan'),'|',s.get('suspended'))" 2>/dev/null || echo "fetch-error")
+          echo "plan|suspended = $PLAN"
+          case "$PLAN" in
+            "free | not_suspended") echo "Render guard OK";;
+            *) echo "::error::QUOTA RISK: Render state = $PLAN"; fail=1;;
+          esac
+          exit $fail
+
+  gh-minutes-guard:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Actions — current month under 1800/2000
+        env:
+          QUOTA_PAT: ${{ secrets.QUOTA_PAT }}
+        run: |
+          set -uo pipefail
+          MONTH=$(date -u +%Y-%m)
+          USED=$(curl -sS -H "Authorization: Bearer $QUOTA_PAT" "https://api.github.com/users/ryder777777/settings/billing/usage" | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)
+          m='$MONTH'
+          print(sum(i.get('quantity',0) for i in d.get('usageItems',[]) if str(i.get('date','')).startswith(m) and i.get('unitType')=='Minutes'))" 2>/dev/null || echo "-1")
+          echo "$MONTH Actions minutes used: $USED / 2000"
+          if [ "$USED" = "-1" ]; then
+            echo "::error::could not read Actions usage (billing API)"
+            exit 1
+          fi
+          if python3 -c "import sys;sys.exit(0 if float('$USED')>=1800 else 1)"; then
+            echo "::error::QUOTA RISK: Actions usage $USED/2000 (>=1800) — cut crons now"
+            exit 1
+          fi
+          echo "Actions guard OK"
+
+  alert-issue:
+    needs: [render-guard, gh-minutes-guard]
+    if: failure()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Open or comment QUOTA ALERT issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          TITLE="QUOTA ALERT — free limit at risk"
+          EXISTING=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "QUOTA ALERT in:title" --json number --jq '.[0].number // empty')
+          BODY="Automated quota-guard detected a limit risk at $(date -u +%FT%TZ) — run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+
+          Check NOW (never let a free limit fill):
+          - Render: services must stay =1, plan free, not suspended
+          - GitHub Actions: month usage must stay <1800/2000
+          - Rules: system/blueprint-2026-12-14.md §2.D"
+          if [ -n "$EXISTING" ]; then
+            gh issue comment "$EXISTING" --repo "$GITHUB_REPOSITORY" --body "$BODY"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body "$BODY"
+          fi

@@ -1,0 +1,55 @@
+name: render-env
+
+# Upsert a Render env var on the API service (srv-dcfvk7rncjis73euu5c0),
+# then trigger a redeploy (fire-and-forget — verify outside the workflow).
+# v2 (2026-12-16): GET /env-vars returns a bare JSON ARRAY (v1 assumed an
+# object and crashed), and the create response must be validated — v1's
+# empty POST body slipped through and the var never landed.
+
+on:
+  workflow_dispatch:
+    inputs:
+      env_key:
+        description: "Render env var name (e.g. DARWIN_STREAMS_AUTO)"
+        required: true
+        type: string
+      env_value:
+        description: "Render env var value (e.g. 1)"
+        required: true
+        type: string
+
+jobs:
+  upsert:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Upsert env var + trigger deploy
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          ENV_KEY: ${{ inputs.env_key }}
+          ENV_VALUE: ${{ inputs.env_value }}
+        run: |
+          set -euo pipefail
+          : "${RENDER_API_KEY:?RENDER_API_KEY secret missing}"
+          SVC="https://api.render.com/v1/services/srv-dcfvk7rncjis73euu5c0"
+          AUTH="Authorization: Bearer $RENDER_API_KEY"
+          echo "PUT env var $ENV_KEY (Render upsert-by-key)"
+          RESP=$(curl -sS -X PUT -H "$AUTH" -H "Content-Type: application/json" \
+            -w "\nHTTPCODE:%{http_code}" \
+            -d "{\"value\": \"$ENV_VALUE\"}" "$SVC/env-vars/$ENV_KEY")
+          echo "raw: $(printf '%s' "$RESP" | head -c 300)"
+          CODE=$(printf '%s' "$RESP" | sed -n 's/.*HTTPCODE://p')
+          BODY=$(printf '%s' "$RESP" | sed 's/HTTPCODE:[0-9]*$//')
+          [ "$CODE" = "200" ] || [ "$CODE" = "201" ] || { echo "::error::PUT HTTP $CODE"; exit 1; }
+          printf '%s' "$BODY" | python3 -c "
+          import json,sys,os
+          d=json.load(sys.stdin)
+          row = d.get('envVar', d) if isinstance(d, dict) else {}
+          key = row.get('key') or (row.get('envVar') or {}).get('key')
+          val = row.get('value') or (row.get('envVar') or {}).get('value')
+          assert key==os.environ['ENV_KEY'], f'key mismatch: {row}'
+          print('upsert verified:', key, '=', val)"
+                    DEPLOY=$(curl -sS -X POST -H "$AUTH" -H "Content-Type: application/json" \
+            -d '{}' "$SVC/deploys")
+          echo "deploy: $(printf '%s' "$DEPLOY" | head -c 200)"
+          printf '%s' "$DEPLOY" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d.get('id') or d.get('deploy'), 'no deploy id'; print('deploy accepted')"

@@ -1,0 +1,64 @@
+name: keepalive
+
+# 2026-11-30: reborn (the old Render pinger died with Render itself).
+#
+# This one pings the LIVE sandbox console through its current Cloudflare
+# tunnel — the URL is auto-announced by scripts/sandbox_boot.sh into the
+# repo Actions variable DARWIN_TUNNEL_URL on every boot. Two purposes:
+#   1. traffic keeps flowing at the sandbox host, which makes it far less
+#      likely to reclaim an idle box;
+#   2. the run summary is an honest reachability log (reachable / not).
+#
+# The live console is best-effort; the SWARM itself does not depend on it —
+# hunt.yml (4x/day) + status.yml (2-hourly) keep the agents working on free
+# GitHub runners with state on the HF dataset either way. Never fails red.
+
+on:
+  schedule:
+    # 2-hourly, NOT */10: private-repo Actions = 2000 free min/month and every
+    # run bills >=1 minute. A 10-min cron = 144 runs/day = 4320 min/mo — the
+    # quota bomb alone would exhaust the month and kill hunt/status/ci
+    # (measured durations 2026-11-30: keepalive 0.1min, status 0.4, hunt 0.8).
+    # QUOTA GUARD (2026-12-14): 2h -> 6h. The console now self-retries the live
+    # node every 15s and the tunnel is fallback-only, so this is a reachability
+    # log, not a liveness dependency — and fewer pings = Render sleeps more
+    # (free-instance hours stay near zero).
+    #
+    # FREE-FOR-LIFE (2026-12-16): repo is PUBLIC now → GitHub Actions
+    # minutes are $0/unlimited, so the private-quota math below is obsolete.
+    # Render free instances sleep after ~15 min of NO external traffic, which
+    # would kill the24/7 income streams (DARWIN_STREAMS_AUTO) — ping every
+    # 10 min to keep the free instance awake all month (744h < 750h free
+    # quota). Cost stays $0; uptime stays24/7.
+    - cron: "*/10 * * * *"
+  workflow_dispatch: {}
+
+concurrency:
+  group: darwin-keepalive
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: ping the live tunnel (keep traffic flowing)
+        run: |
+          URL="${{ vars.DARWIN_API_URL || vars.DARWIN_TUNNEL_URL }}"
+          if [ -z "$URL" ]; then
+            echo "### DARWIN: no tunnel URL variable set — sandbox not booted yet" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          for i in 1 2 3; do
+            CODE=$(curl -s -o /tmp/m.json -w "%{http_code}" --max-time 25 "$URL/metrics" || echo 000)
+            if [ "$CODE" = "200" ]; then
+              echo "### DARWIN live console reachable — $URL" >> "$GITHUB_STEP_SUMMARY"
+              echo '```json' >> "$GITHUB_STEP_SUMMARY"
+              head -c 400 /tmp/m.json >> "$GITHUB_STEP_SUMMARY" || true
+              echo '```' >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "### DARWIN live console unreachable (HTTP $CODE) — sandbox idle-reclaimed." >> "$GITHUB_STEP_SUMMARY"
+          echo "Swarm itself still runs via scheduled hunts/status on runners; re-run sandbox_boot.sh for the live console." >> "$GITHUB_STEP_SUMMARY"
