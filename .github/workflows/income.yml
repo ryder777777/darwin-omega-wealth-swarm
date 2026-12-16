@@ -1,12 +1,33 @@
 name: income
 
-# Storefront edition: code comes from PRIVATE ryder777777/darwin-core,
-# paid data from PRIVATE ryder777777/darwin-data. Nothing paid/data lives here.
+# R136: non-stop earning streams on FREE GitHub Actions runners.
+# The repo is private, so the Actions budget is 2000 min/month — this file
+# is designed around measured sub-minute runs (mirrors keepalive.yml notes):
+#   quick   : every 10m (~0.2 min) = ~52 min/mo  (drafts + catalog-ping keep-alive)
+#   content : daily     (~0.2 min) = ~6 min/mo    (weekly note refresh)
+#   pack    : weekly    (~0.5 min) = ~2 min/mo    (full-pack fingerprint refresh)
+# Total < 70 min/mo — leaves hunt/status/ci/bench untouched.
+# Artifacts (drafts, packs, notes) are committed back to the PRIVATE
+# darwin-data repo (public main must never carry paid data again — leak
+# guard, 2026-12-15).
 
 on:
+  # QUOTA GUARD (2026-12-14): ALL schedules disabled — Actions budget was at
+  # 1550/2000 by Dec 14 and this thread is paused by owner ("focus darwin").
+  # The old quick-ping targeted darwin-income.onrender.com which no longer
+  # exists (404), so it kept nothing alive. Re-enable by restoring crons:
+  #   quick   : "3,13,23,33,43,53 * * * *"  (~52 min/mo)
+  #   content : "53 5 * * *"                (~6 min/mo)
+  #   pack    : "37 4 * * 1"                (~2 min/mo)
+  #   watch   : "29 * * * *"                (~7 min/mo)
+  #
+  # RE-ENABLED (2026-12-15, "money machine" directive): content + pack only
+  # (~8 min/mo — quota-safe; feeds /blog freshness and the full-pack/pack-head
+  # product both buyers and nohumans' auto-purchase cap read). quick stays
+  # off (dead target), watch stays off (7 min/mo, low value).
   schedule:
-    - cron: "53 5 * * *"   # content: weekly intel note refresh
-    - cron: "37 4 * * 1"   # pack: fingerprint pack rebuild
+    - cron: "53 5 * * *"   # content: weekly intel note refresh (~6 min/mo)
+    - cron: "37 4 * * 1"   # pack: fingerprint pack rebuild (~2 min/mo)
   workflow_dispatch:
     inputs:
       only:
@@ -18,6 +39,7 @@ concurrency:
   group: darwin-income
   cancel-in-progress: false
 
+# repo default GITHUB_TOKEN is read-only; the artifacts commit needs write
 permissions:
   contents: write
 
@@ -26,20 +48,29 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
-      - name: clone private core source
+      - uses: actions/checkout@v4
+      - name: overlay private core source (implementation is not published here)
         run: |
-          git clone --depth 1 "https://x-access-token:${{ secrets.DARWIN_DATA_TOKEN }}@github.com/ryder777777/darwin-core.git" src
+          git clone --depth 1 "https://x-access-token:${{ secrets.DARWIN_DATA_TOKEN }}@github.com/ryder777777/darwin-core.git" /tmp/darwin-core
+          tar -C /tmp/darwin-core --exclude=.git -cf - . | tar -xf - -C .
+          ls darwin >/dev/null && echo "core source overlaid"
+
+      # data/ is NOT in this (public) repo — it lives in the PRIVATE
+      # darwin-data store. Restore it before any stream reads the feed.
       - name: restore private data store (darwin-data)
         run: |
+          rm -rf data
           git clone --depth 1 \
             "https://x-access-token:${{ secrets.DARWIN_DATA_TOKEN }}@github.com/ryder777777/darwin-data.git" data
           echo "restored: $(find data -type f | wc -l) files"
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
       - name: install
-        working-directory: src
         run: pip install -r requirements.txt
+
       - name: pick schedule by cron
         id: pick
         run: |
@@ -51,31 +82,33 @@ jobs:
             *)                        ONLY="${{ github.event.inputs.only }}";;
           esac
           echo "only=$ONLY" >> "$GITHUB_OUTPUT"
+
       - name: run streams
-        working-directory: src
         env:
           DARWIN_INCOME_LEDGER: ${{ github.workspace }}/data/income_ledger.jsonl
           DARWIN_INCOME_URL: ${{ vars.DARWIN_INCOME_URL }}
           DARWIN_FINDINGS_FEED: ${{ vars.DARWIN_FINDINGS_FEED }}
           DARWIN_AFFILIATES: ${{ vars.DARWIN_AFFILIATES }}
         run: |
-          DATA="${{ github.workspace }}/data"
-          mkdir -p "$DATA/packs" "$DATA/bounty_drafts" "$DATA/content" "$DATA/reports" "$DATA/catalog"
-          export DARWIN_FINDINGS_FEED="${DARWIN_FINDINGS_FEED:-$DATA/findings.jsonl}"
+          mkdir -p data/packs data/bounty_drafts data/content data/reports data/catalog
+          # shell-side defaults (empty/unset repo vars -> committed seed feed)
+          export DARWIN_FINDINGS_FEED="${DARWIN_FINDINGS_FEED:-$PWD/data/findings.jsonl}"
           export DARWIN_INCOME_URL="${DARWIN_INCOME_URL:-https://darwin-income.onrender.com}"
-          export DARWIN_PACK_DIR="$DATA/packs"
-          export DARWIN_DRAFT_DIR="$DATA/bounty_drafts"
-          export DARWIN_CONTENT_DIR="$DATA/content"
-          export DARWIN_REPORT_DIR="$DATA/reports"
-          export DARWIN_CATALOG_DIR="$DATA/catalog"
-          export DARWIN_WATCHLIST_DIR="$DATA/watchlist"
+          export DARWIN_PACK_DIR="$PWD/data/packs"
+          export DARWIN_DRAFT_DIR="$PWD/data/bounty_drafts"
+          export DARWIN_CONTENT_DIR="$PWD/data/content"
+          export DARWIN_REPORT_DIR="$PWD/data/reports"
+          export DARWIN_CATALOG_DIR="$PWD/data/catalog"
+          export DARWIN_WATCHLIST_DIR="$PWD/data/watchlist"
           python -m darwin.income.streams --once --only "${{ steps.pick.outputs.only }}"
           echo "### Darwin income streams" >> "$GITHUB_STEP_SUMMARY"
           python -m darwin.income.agent_client >> "$GITHUB_STEP_SUMMARY" || true
+
       - name: commit artifacts (drafts/packs/notes/ledger) -> darwin-data
         run: |
           git config --global user.name "ryder777777"
           git config --global user.email "sahilridder@gmail.com"
+          # data/ lives in the PRIVATE darwin-data repo (public main = leak guard)
           cd data
           git add -A
           git commit -m "income(streams): runner artifacts" || echo "nothing to commit"

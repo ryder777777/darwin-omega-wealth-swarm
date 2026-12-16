@@ -1,10 +1,13 @@
 name: Kimi Promo Watch
 
-# Storefront edition: clones the private core at run time.
+# Weekly tripwire: the free-kimi-K2 hosting wave ended 2026-11-20 (see
+# bench/FREE_KEY_GOLDMAP.md). If any provider re-opens a free kimi route,
+# this job fails LOUDLY (exit 42) so the owner notices and flips Darwin's
+# dormant kimi wirings live. Cheap: 4 HTTP probes, ~1 runner-minute/week.
 
 on:
   schedule:
-    - cron: "23 4 * * 1"
+    - cron: "23 4 * * 1"   # Mondays 04:23 UTC (after bench batch)
   workflow_dispatch: {}
 
 permissions:
@@ -18,17 +21,18 @@ jobs:
   watch:
     runs-on: ubuntu-latest
     steps:
-      - name: clone private core source
+      - uses: actions/checkout@v4
+      - name: overlay private core source (implementation is not published here)
         run: |
-          git clone --depth 1 "https://x-access-token:${{ secrets.DARWIN_DATA_TOKEN }}@github.com/ryder777777/darwin-core.git" src
+          git clone --depth 1 "https://x-access-token:${{ secrets.DARWIN_DATA_TOKEN }}@github.com/ryder777777/darwin-core.git" /tmp/darwin-core
+          tar -C /tmp/darwin-core --exclude=.git -cf - . | tar -xf - -C .
       - name: Probe all kimi routes
         id: probe
-        working-directory: src
         run: |
           chmod +x scripts/kimi_promo_watch.sh
           bash scripts/kimi_promo_watch.sh; RC=$?
           echo "rc=$RC" >> "$GITHUB_OUTPUT"
-          exit 0
+          exit 0   # never red the repo; verdict lives in the summary below
       - name: Verdict summary
         run: |
           if [ "${{ steps.probe.outputs.rc }}" = "42" ]; then

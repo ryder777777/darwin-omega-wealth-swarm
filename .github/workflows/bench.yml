@@ -1,16 +1,24 @@
 name: weekly arc bench
 
-# Storefront edition: code from PRIVATE darwin-core; results committed there.
+# Permanent improvement loop: Mondays + Thursdays the runner downloads the
+# ARC-AGI-2 public set and runs a batch through the in-process direct-SWARM
+# chain (39+ lanes via DARWIN_SECRETS_B64) — NO tunnel/server dependency.
+# Results are committed to bench/ so the exact-match trajectory stays in git
+# history. Talisman of this design: it runs even when every sandbox is dead.
 
 on:
   schedule:
-    - cron: "23 3 * * 1"      # Mondays 03:23 UTC
+    - cron: "23 3 * * 1"      # Mondays 03:23 UTC, off the rush
+    # QUOTA GUARD (2026-12-14): Thursday run cut (2x/week -> 1x/week) — Actions
+    # budget at 1550/2000 mid-December; bench still runs weekly + on demand.
+    # - cron: "23 3 * * 4"
   workflow_dispatch: {}
 
 concurrency:
   group: arc-bench
   cancel-in-progress: true
 
+# default GITHUB_TOKEN is read-only on this repo -> push of bench results 403'd
 permissions:
   contents: write
 
@@ -18,9 +26,14 @@ jobs:
   bench:
     runs-on: ubuntu-latest
     steps:
-      - name: clone private core source
+      - name: overlay private core source (implementation is not published here)
         run: |
-          git clone "https://x-access-token:${{ secrets.DARWIN_DATA_TOKEN }}@github.com/ryder777777/darwin-core.git" src
+          git clone "https://x-access-token:${{ secrets.DARWIN_DATA_TOKEN }}@github.com/ryder777777/darwin-core.git" /tmp/darwin-core
+          tar -C /tmp/darwin-core --exclude=.git -cf - . | tar -xf - -C .
+          rm -rf .git
+          mv /tmp/darwin-core/.git .git
+          git remote set-url origin "https://x-access-token:${{ secrets.DARWIN_DATA_TOKEN }}@github.com/ryder777777/darwin-core.git"
+          ls darwin >/dev/null && echo "core source overlaid (git = private core)"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -30,15 +43,27 @@ jobs:
           unzip -q /tmp/arc2.zip "ARC-AGI-2-main/data/training/*" -d /tmp/
           ls /tmp/ARC-AGI-2-main/data/training | head -2
       - name: Diagnose direct mode
-        working-directory: src
         env:
           DARWIN_SECRETS_B64: ${{ secrets.DARWIN_SECRETS_B64 }}
         run: |
           echo "$DARWIN_SECRETS_B64" | base64 -d > /tmp/dsec.sh
           set -a; source /tmp/dsec.sh; set +a
           echo "groq key present: $([ -n "$GROQ_API_KEY" ] && echo yes || echo no)"
+          python - << 'PYEOF'
+          import os, urllib.request, json
+          try:
+              req = urllib.request.Request("https://api.groq.com/openai/v1/chat/completions",
+                  data=json.dumps({"model": "openai/gpt-oss-120b",
+                                   "messages": [{"role": "user", "content": "Say OK"}]}).encode(),
+                  headers={"Content-Type": "application/json", "User-Agent": "darwin-bench/3.10",
+                           "Authorization": "Bearer " + os.environ["GROQ_API_KEY"]})
+              with urllib.request.urlopen(req, timeout=20) as r:
+                  print("direct groq from runner:", json.loads(r.read())["choices"][0]["message"]["content"])
+          except Exception as e:
+              print("direct groq FAILED:", type(e).__name__, str(e)[:300])
+          PYEOF
+
       - name: Run bench batch (direct-Groq, tunnel-independent)
-        working-directory: src
         env:
           DARWIN_ADMIN_KEY: ${{ secrets.DARWIN_ADMIN_KEY }}
           DARWIN_SECRETS_B64: ${{ secrets.DARWIN_SECRETS_B64 }}
@@ -52,9 +77,8 @@ jobs:
           python scripts/bench_arc_code.py --split training --tasks 4 --k 8 --timeout 150 --seed "$SEED"
       - name: Commit results
         run: |
-          git config --global user.name "ryder777777"
-          git config --global user.email "sahilridder@gmail.com"
-          cd src
+          git config user.name "ryder777777"
+          git config user.email "sahilridder@gmail.com"
           git add bench/
           git commit -m "bench(weekly): ARC training batch from runner [skip ci]" || echo "nothing to commit"
           git pull --rebase origin main || true

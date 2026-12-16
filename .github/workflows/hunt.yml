@@ -1,10 +1,31 @@
 name: hunt
 
-# Storefront edition: clones the private core at run time.
+# DARWIN's hunt, run where the CPU is free.
+#
+# WHY NOT RENDER
+# --------------
+# The hunt used to run on a free Render instance: 0.1 vCPU, 512 MB RAM, 750
+# instance-hours shared across a whole workspace each month, hard-suspended when
+# they run out. Measured on this engine over 132 Solidity files:
+#
+#     full hunt_path  3.6 s
+#     hypercortex     0.6 s  (566 hypotheses)
+#
+# It is not CPU-bound, and a GitHub runner gives 2 vCPU / 7 GB for the same $0 -
+# twenty times the CPU, fourteen times the RAM, and it cannot be
+# quota-suspended out from under us mid-month.
+#
+# The split: Actions runs the hunt, HF stores the result, Pages renders it.
+# No backend, no billing cycle, no keepalive.
+#
+# HONEST LIMITS: this is a SWEEP, not a daemon. Nothing stays warm between runs,
+# GitHub delays scheduled jobs by 5-15 minutes under load, and this provides NO
+# 24/7 HTTP API. Anything that must answer a request at an arbitrary instant
+# still needs a live host - this is the one thing Render actually provided.
 
 on:
   schedule:
-    - cron: "23 */6 * * *"
+    - cron: "23 */6 * * *"      # 4x a day, off the hour to dodge the rush
   workflow_dispatch:
     inputs:
       min_confidence:
@@ -26,22 +47,31 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: clone private core source
+      - uses: actions/checkout@v4
+      - name: overlay private core source (implementation is not published here)
         run: |
-          git clone --depth 1 "https://x-access-token:${{ secrets.DARWIN_DATA_TOKEN }}@github.com/ryder777777/darwin-core.git" src
+          git clone --depth 1 "https://x-access-token:${{ secrets.DARWIN_DATA_TOKEN }}@github.com/ryder777777/darwin-core.git" /tmp/darwin-core
+          tar -C /tmp/darwin-core --exclude=.git -cf - . | tar -xf - -C .
+          ls darwin >/dev/null && echo "core source overlaid"
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
+
       - name: Install
-        working-directory: src
         run: pip install -r requirements.txt
+
       - name: Clone the corpus
         env:
           CORPUS_INPUT: ${{ github.event.inputs.corpus }}
           RUN_NUMBER: ${{ github.run_number }}
         run: |
           set -euo pipefail
+          # Money-machine rotation (2026-12-14): scheduled runs cycle through
+          # VERIFIED targets instead of re-sweeping one repo4x/day. Index0 =
+          # whitechain-labs/bridge-contracts = the LIVE HackenProof submission
+          # target (WHITEBRI-2253/2351 came from this codebase).
           TARGETS=(
             "https://github.com/whitechain-labs/bridge-contracts"
             "https://github.com/gnosischain/tokenbridge-contracts"
@@ -52,17 +82,23 @@ jobs:
             CORPUS="${TARGETS[$(( RUN_NUMBER % ${#TARGETS[@]} ))]}"
           fi
           echo "corpus rotation index: $(( RUN_NUMBER % ${#TARGETS[@]} )) -> $CORPUS"
+          # Depth 1: we only need the current source, not the history.
           git clone --depth 1 --quiet "$CORPUS" /tmp/corpus
           echo "cloned $(find /tmp/corpus -name '*.sol' | wc -l) .sol files from $CORPUS"
+
       - name: Hunt and publish
-        working-directory: src
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           DARWIN_RUNNER: "github-actions"
           DARWIN_LLM_KEYLESS: "1"
           DARWIN_HUNT_MIN_CONF: ${{ github.event.inputs.min_confidence || '0.30' }}
-          PYTHONPATH: ${{ github.workspace }}/src
+          PYTHONPATH: ${{ github.workspace }}
+          # GH API budget floor (was render.yaml's DARWIN_GH_BUDGET_FLOOR):
+          # a cron job must not spend the shared token's request budget down
+          # to zero — discovery and cycles each leave room to finish.
           DARWIN_GH_BUDGET_FLOOR: "200"
+          # A cron job must not wander off. If the corpus is enormous the tool
+          # refuses rather than silently burning a month of runner minutes.
           DARWIN_HUNT_MAX_FILES: "4000"
         run: |
           set -euo pipefail
@@ -70,3 +106,13 @@ jobs:
             --root /tmp/corpus \
             --min-confidence "$DARWIN_HUNT_MIN_CONF" \
             --limit 50
+
+      - name: Summarise
+        if: always()
+        run: |
+          echo "### DARWIN hunt" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Runner: \`github-actions\` - 2 vCPU / 7 GB, \$0." >> "$GITHUB_STEP_SUMMARY"
+          echo "Render free was 0.1 vCPU / 512 MB and suspended on quota." >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "This is a **sweep**, not a daemon. No 24/7 HTTP API." >> "$GITHUB_STEP_SUMMARY"

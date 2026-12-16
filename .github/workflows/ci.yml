@@ -1,8 +1,5 @@
 name: ci
 
-# Storefront edition: source of truth = PRIVATE ryder777777/darwin-core.
-# This workflow only holds the trigger + gate; the code is cloned at run time.
-
 on:
   push:
     branches: [main]
@@ -11,6 +8,8 @@ on:
   pull_request:
   workflow_dispatch: {}
 
+# burst-push protection: rapid pushes cancel intermediate CI runs — on the
+# private repo's 2000 free min/month each run bills minutes even when superseded
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -19,24 +18,30 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - name: clone private core source
+      - uses: actions/checkout@v4
+      - name: overlay private core source (implementation is not published here)
         run: |
-          git clone --depth 1 "https://x-access-token:${{ secrets.DARWIN_DATA_TOKEN }}@github.com/ryder777777/darwin-core.git" src
+          git clone --depth 1 "https://x-access-token:${{ secrets.DARWIN_DATA_TOKEN }}@github.com/ryder777777/darwin-core.git" /tmp/darwin-core
+          tar -C /tmp/darwin-core --exclude=.git -cf - . | tar -xf - -C .
+          ls darwin >/dev/null && echo "core source overlaid"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
       - name: Install
-        working-directory: src
         run: pip install -r requirements-dev.txt ruff
+      # IMPROVED 2026-11-16: the repo shipped 38 F821 "undefined name" errors
+      # because `from __future__ import annotations` makes a missing typing
+      # import invisible until something introspects the class
+      # (`typing.get_type_hints(Finding)` -> NameError). A test suite cannot see
+      # that class of defect, so it needs its own gate. F821/F811 only: these are
+      # always bugs, never style. Adding more selectors to this line is how a
+      # lint gate becomes something people route around.
       - name: Undefined names (F821, F811)
-        working-directory: src
         run: ruff check darwin scripts app.py --select F821,F811 --output-format=concise
       - name: Tests
-        working-directory: src
         run: pytest -q
       - name: Import smoke test
-        working-directory: src
         env:
           DARWIN_DISABLE_LOOPS: "1"
           DARWIN_DATA_DIR: /tmp/darwin-ci

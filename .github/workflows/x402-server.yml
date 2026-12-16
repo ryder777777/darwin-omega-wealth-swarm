@@ -1,29 +1,15 @@
 name: x402-server-spin
+
+# Retired: the legacy in-repo x402 demo endpoint (agent-outputs/x402_agent_endpoint.py)
+# no longer exists — the live x402 income API is the Render service. Kept as a
+# manual no-op so old references resolve.
+
 on:
-  schedule:
-    - cron: "0 */12 * * *"   # 2-bursts/day quota-safe
-  workflow_dispatch:
+  workflow_dispatch: {}
 
 jobs:
-  serve:
+  retired:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
     steps:
-      - name: clone private data store (agent-outputs lives there)
-        run: |
-          git clone --depth 1 "https://x-access-token:${{ secrets.DARWIN_DATA_TOKEN }}@github.com/ryder777777/darwin-data.git" dd
-      - name: Run x402-endpoint briefly + self-test
-        run: |
-          python3 - << 'PYEOF' &
-          import sys; sys.path.insert(0, 'dd/agent-outputs')
-          from x402_agent_endpoint import *
-          import threading, time
-          srv = HTTPServer(("0.0.0.0", 8069), Handler)
-          threading.Thread(target=srv.serve_forever, daemon=True).start()
-          time.sleep(240)
-          PYEOF
-          SRV=$!
-          sleep 3
-          curl -s http://localhost:8069/health || true
-          curl -s -i http://localhost:8069/task | head -5 || true
-          kill $SRV 2>/dev/null || true
+      - name: no-op
+        run: echo "x402 demo endpoint retired — live service: x402 income API on Render"
