@@ -1,0 +1,32 @@
+name: DARWIN storefront availability
+on:
+  schedule:
+    - cron: '2-57/5 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/storefront-health.yml']
+permissions: {}
+concurrency:
+  group: storefront-health
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Check health, memory recovery and available products
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=https://darwin-omega-wealth-swarm-jfzg.onrender.com
+          for n in 1 2 3; do
+            if curl -fsS --max-time 55 "$base/healthz" | jq -e '.ok == true and .memory == "ledger"' &&
+               curl -fsS --max-time 12 "$base/income/services" | jq -e '.live == true and .asset == "USDC" and .network == "base" and (.services | has("pack-head") and has("scamcheck-text"))'; then
+              echo 'Health, memory and public catalog passed'
+              exit 0
+            fi
+            if [ "$n" -lt 3 ]; then sleep 10; fi
+          done
+          echo '::error::DARWIN health, ledger or checkout unavailable after three attempts'
+          exit 1
