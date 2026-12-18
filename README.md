@@ -5,6 +5,18 @@ EVM risk intel, drainer signatures, scam screening and daily briefs in
 **USDC on Base** — per call, no API keys, no accounts. HTTP 402 does the
 billing; the wallet in the request does the paying.
 
+## Start with a free quote
+
+[Browse products](https://darwin-omega-wealth-swarm-grj8.onrender.com/income/landing) · [Read the free catalog](https://darwin-omega-wealth-swarm-grj8.onrender.com/income/services) · [MCP connection settings](server.json)
+
+| Goal | First step | What to expect |
+|---|---|---|
+| Check a suspicious message | Look for `scamcheck-text` | Pattern matches for one message. Remove personal data before submitting. |
+| Evaluate a weekly dataset | Look for `pack-head` | The pack date, sources and category counts. Full records are separate. |
+| Integrate an agent | Read the JSON catalog, then use MCP `tools/list` | Discover current options before budgeting for requests. |
+
+The links use the host advertised in server.json. Availability can change. Check the current catalog and payment challenge before approving any purchase. Never send wallet secrets.
+
 ## Service evidence
 
 The capabilities and prices below describe the intended service. Current availability, completed payments and task quality require separate measurements. A configured provider or a scheduled job alone does not establish any of these.
@@ -15,7 +27,7 @@ Use the [offline operator report](MEASUREMENT.md) to summarize dated observation
 
 | Piece | What it does |
 |---|---|
-| **x402 income API** | 17 priced routes behind HTTP 402 (EIP-3009, gasless USDC on Base): a free catalog, per-call priced routes and prepaid asset packs |
+| **x402 income API** | Catalog-listed routes behind HTTP 402 (EIP-3009, gasless USDC on Base): a free catalog, per-call priced routes and prepaid asset packs |
 | **MCP server** | The same priced tools over Model Context Protocol |
 | **Contract hunter** | 16 deterministic lenses (no LLM, no network) that find the bug classes that actually ship: arithmetic collapse, rounding direction, dead switches |
 | **Oracle + proof mode** | Symbolically walks parameter → payout ratios against the contract's own getter; three-valued verdicts (`PROVED` / `REFUTED` / `UNDECIDED`) where `UNDECIDED` is never a pass |
@@ -24,19 +36,14 @@ Use the [offline operator report](MEASUREMENT.md) to summarize dated observation
 
 ## Pricing
 
-Per-call USDC prices are served live from the free catalog — the cheapest
-default (`pack-head`, $0.05) exists so a first test payment costs cents.
-Paid routes return `402` with x402 payment requirements until a valid
-EIP-3009 authorization is presented; settlement goes to the `payTo` wallet
-declared in the challenge.
+The free catalog shows prices per request. For example, if a service quotes 0.05 USDC, 100 identical calls would cost 5 USDC before any fees. This example is not a current quote. A 402 response requests authorization. It does not confirm payment or delivery.
 
 ## This repository
 
 This is the **public storefront** for the DARWIN service: product
 documentation, client metadata and the automation that operates the
 service. The backend implementation is maintained privately and is not
-published here. Access details and endpoints are published only through
-the service catalog and machine-readable metadata.
+published here. Use the catalog for current product details.
 
 ## License
 

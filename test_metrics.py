@@ -34,3 +34,21 @@ class Metrics(unittest.TestCase):
         for row in [dict(pay,micro_usdc=-1),dict(pay,settled='false'),dict(pay,at='2026-01-01')]:
             with self.assertRaises(ValueError):
                 summarize([row],end)
+
+
+class ProductCashflow(unittest.TestCase):
+    def test_order_and_missing_costs(self):
+        from products import products
+        rows = [pay, pay]
+        for name, cost in [('a', 51000), ('b', 10000)]:
+            for kind, amount in [('payment',50000),('refund',1000),('cost',cost)]:
+                rows.append(dict(pay,product=name,id=name,kind=kind,micro_usdc=amount))
+        result = products(rows,end)
+        self.assertEqual([p['direct_net_micro_usdc'] for p in result['products']],
+                         [39000,-2000,None])
+        self.assertEqual(result['overall']['settled_payment_count'],3)
+
+    def test_cannot_credit_same_receipt_twice(self):
+        from products import products
+        with self.assertRaises(ValueError):
+            products([dict(pay,product='a'),dict(pay,product='b')],end)

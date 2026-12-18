@@ -21,3 +21,11 @@ Expected net is 35000 micro-USDC. Null means evidence is missing. Conflicting ro
 - Quality. Freeze a representative set before changing a model. Include simple requests, missing information, multilingual tasks and abstention cases. Grade each first response blind against a fixed rubric covering factual correctness, task completion and unsupported claims. Set ok only when all three pass. Compare runs on identical cases in separate files. Inspect sample size and the Wilson lower bound, which assumes independent observations.
 - Revenue. Reconcile final receipts against the intended network, token and recipient independently before import. Use a canonical transaction hash and event index as ID. Exclude internal transfers, quotes, retries and unpaid requests. Record refunds separately. Include all operating costs in the same unit. Supply an explicit settled zero total only after reconciling an empty category. Net is cash flow for the supplied rows. It cannot prove completeness or profitability.
 - Review failures before expanding traffic. Track missing intervals, reviewer disagreement and unmatched receipts outside this aggregate. Never publish raw customer, wallet or request records.
+
+## Which products cover their direct costs?
+
+Add a stable service name as the optional product field on payment, refund and cost rows. Run locally with Python 3.11 or later.
+
+    python products.py /private/events.jsonl --days 30
+
+The report ranks products by reported receipts minus refunds and attributed costs. Products missing any category sort last with null net. Shared expenses without a product appear in the unallocated group and still count in the overall report. Never interpret a positive product result as overall profit without allocating overhead. Do not remove an item just because it has few observations. Check delivery failures and refund reasons first.
