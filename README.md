@@ -5,6 +5,12 @@ EVM risk intel, drainer signatures, scam screening and daily briefs in
 **USDC on Base** — per call, no API keys, no accounts. HTTP 402 does the
 billing; the wallet in the request does the paying.
 
+## Service evidence
+
+The capabilities and prices below describe the intended service. Current availability, completed payments and task quality require separate measurements. A configured provider or a scheduled job alone does not establish any of these.
+
+Use the [offline operator report](MEASUREMENT.md) to summarize dated observations, independently reconciled payments, costs, refunds and reviewed tasks. It runs locally with Python 3.11+. Keep customer data outside this public repository.
+
 ## What the service does
 
 | Piece | What it does |
@@ -28,7 +34,7 @@ declared in the challenge.
 
 This is the **public storefront** for the DARWIN service: product
 documentation, client metadata and the automation that operates the
-service. The implementation source is maintained privately and is not
+service. The backend implementation is maintained privately and is not
 published here. Access details and endpoints are published only through
 the service catalog and machine-readable metadata.
 
@@ -36,3 +42,4 @@ the service catalog and machine-readable metadata.
 
 [All rights reserved](LICENSE) © ryder777777 — source and service materials
 may not be copied, redistributed or resold.
+
