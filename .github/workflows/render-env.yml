@@ -1,6 +1,6 @@
 name: render-env
 
-# Upsert a Render env var on the API service (srv-dcfvk7rncjis73euu5c0),
+# Upsert a Render env var on the API service (srv-dcir0dhksfps739eedv0),
 # then trigger a redeploy (fire-and-forget — verify outside the workflow).
 # v2 (2026-12-16): GET /env-vars returns a bare JSON ARRAY (v1 assumed an
 # object and crashed), and the create response must be validated — v1's
@@ -31,7 +31,7 @@ jobs:
         run: |
           set -euo pipefail
           : "${RENDER_API_KEY:?RENDER_API_KEY secret missing}"
-          SVC="https://api.render.com/v1/services/srv-dcfvk7rncjis73euu5c0"
+          SVC="https://api.render.com/v1/services/srv-dcir0dhksfps739eedv0"
           AUTH="Authorization: Bearer $RENDER_API_KEY"
           echo "PUT env var $ENV_KEY (Render upsert-by-key)"
           RESP=$(curl -sS -X PUT -H "$AUTH" -H "Content-Type: application/json" \

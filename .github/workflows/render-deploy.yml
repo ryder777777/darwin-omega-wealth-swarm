@@ -1,6 +1,6 @@
 name: render-deploy
 
-# Manual Render deploy trigger (2026-12-14): the API service (srv-dcfvk7rncjis73euu5c0)
+# Manual Render deploy trigger (2026-12-14): the API service (srv-dcir0dhksfps739eedv0)
 # has no git auto-deploy; this workflow is the autonomous replacement for the
 # Render PAT that used to live in chat. Uses the RENDER_API_KEY repo secret
 # (same key quota-guard.yml reads with). Dispatch it after any push that must
@@ -37,7 +37,7 @@ jobs:
             -H "Authorization: Bearer $RENDER_API_KEY" \
             -H "Content-Type: application/json" \
             -d '{}' \
-            "https://api.render.com/v1/services/srv-dcfvk7rncjis73euu5c0/deploys")
+            "https://api.render.com/v1/services/srv-dcir0dhksfps739eedv0/deploys")
           echo "$RESP"
           DEPLOY_ID=$(printf '%s' "$RESP" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('id') or d.get('deploy',{}).get('id',''))" 2>/dev/null || true)
           if [ -z "$DEPLOY_ID" ]; then
@@ -48,7 +48,7 @@ jobs:
           for i in $(seq 1 40); do
             sleep 15
             ST=$(curl -sS -H "Authorization: Bearer $RENDER_API_KEY" \
-              "https://api.render.com/v1/services/srv-dcfvk7rncjis73euu5c0/deploys?limit=1" \
+              "https://api.render.com/v1/services/srv-dcir0dhksfps739eedv0/deploys?limit=1" \
               | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('deploys',[{}])[0].get('status',''))" 2>/dev/null || echo unknown)
             echo "poll $i: $ST"
             case "$ST" in

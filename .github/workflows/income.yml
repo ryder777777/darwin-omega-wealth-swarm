@@ -93,7 +93,7 @@ jobs:
           mkdir -p data/packs data/bounty_drafts data/content data/reports data/catalog
           # shell-side defaults (empty/unset repo vars -> committed seed feed)
           export DARWIN_FINDINGS_FEED="${DARWIN_FINDINGS_FEED:-$PWD/data/findings.jsonl}"
-          export DARWIN_INCOME_URL="${DARWIN_INCOME_URL:-https://darwin-income.onrender.com}"
+          export DARWIN_INCOME_URL="${DARWIN_INCOME_URL:-https://darwin-omega-wealth-swarm-jfzg.onrender.com}"
           export DARWIN_PACK_DIR="$PWD/data/packs"
           export DARWIN_DRAFT_DIR="$PWD/data/bounty_drafts"
           export DARWIN_CONTENT_DIR="$PWD/data/content"

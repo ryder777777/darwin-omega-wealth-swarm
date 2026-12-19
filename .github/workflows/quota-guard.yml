@@ -43,7 +43,7 @@ jobs:
             echo "::error::QUOTA RISK: Render services=$COUNT (must be exactly1 — 750h shared)"
             fail=1
           fi
-          DET=$(curl -sS -H "Authorization: Bearer $RENDER_API_KEY" "https://api.render.com/v1/services/srv-dcfvk7rncjis73euu5c0")
+          DET=$(curl -sS -H "Authorization: Bearer $RENDER_API_KEY" "https://api.render.com/v1/services/srv-dcir0dhksfps739eedv0")
           PLAN=$(printf '%s' "$DET" | python3 -c "import json,sys;d=json.load(sys.stdin);s=d.get('service',d);det=s.get('serviceDetails') or {};print(det.get('plan'),'|',s.get('suspended'))" 2>/dev/null || echo "fetch-error")
           echo "plan|suspended = $PLAN"
           case "$PLAN" in
