@@ -22,6 +22,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      # STOREFRONT-FIRST (2026-12-19, RC-4): since the hollow-out (2026-12-16)
+      # .github/workflows live ONLY in this public repo — darwin-core has none.
+      # The gate suite asserts on them (ci.yml F821 gate, hunt.yml budget
+      # floor, income.yml cron contract), so without this checkout every run
+      # died on FileNotFoundError (evolve runs 8-10). Checkout first, then the
+      # overlay tars core ON TOP (core ships no .github, so it survives) and
+      # the .git swap below still makes git = private core.
+      - uses: actions/checkout@v4
       - name: overlay private core source (implementation is not published here)
         run: |
           git clone "https://x-access-token:${{ secrets.DARWIN_DATA_TOKEN }}@github.com/ryder777777/darwin-core.git" /tmp/darwin-core
