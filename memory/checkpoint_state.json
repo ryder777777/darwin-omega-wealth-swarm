@@ -1,0 +1,32 @@
+{
+  "format": "darwin-checkpoint-v2",
+  "saved_at": "2026-12-19T15:41:15+00:00",
+  "node_id": "render-primary",
+  "agent_cursor": 559,
+  "successor_seq": 165,
+  "cycle_count": 783,
+  "last_cycle_at": "2026-12-17T12:35:14+00:00",
+  "last_discovery_at": "2026-12-17T11:06:54+00:00",
+  "totals": {
+    "earnings_by_state": {},
+    "agents_by_status": {
+      "active": 562,
+      "retired": 103
+    },
+    "tasks_by_status": {
+      "released": 119
+    },
+    "proposals_by_status": {},
+    "completed_work_total": 612,
+    "dedup_rows_total": 691,
+    "work_by_outcome": {
+      "applied": 557,
+      "audited": 3,
+      "committed": 16,
+      "disqualified": 79,
+      "triage-only": 36
+    },
+    "learnings_total": 24,
+    "evolutions_total": 573
+  }
+}
