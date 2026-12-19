@@ -5,6 +5,8 @@ EVM risk intel, drainer signatures, scam screening and daily briefs in
 **USDC on Base** — per call, no API keys, no accounts. HTTP 402 does the
 billing; the wallet in the request does the paying.
 
+[![Listed on PaidMCP](https://paidmcp.dev/badge/darwin-income.svg)](https://paidmcp.dev/mcp/darwin-income)
+
 ## Start with a free quote
 
 [Browse products](https://darwin-omega-wealth-swarm-jfzg.onrender.com/income/landing) · [Read the free catalog](https://darwin-omega-wealth-swarm-jfzg.onrender.com/income/services) · [MCP connection settings](server.json)
