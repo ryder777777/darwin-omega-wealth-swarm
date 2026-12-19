@@ -13,20 +13,23 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 12
     steps:
       - name: Check health, memory recovery and available products
         shell: bash
         run: |
           set -euo pipefail
           base=https://darwin-omega-wealth-swarm-jfzg.onrender.com
-          for n in 1 2 3; do
+          # 8 x 15s ≈ 2 min backoff window: a free instance woken from
+          # spin-down needs ~60s to boot; the old 3x10s window false-failed
+          # on cold starts (observed 2026-12-19 01:37Z: three fast 502s).
+          for n in $(seq 1 8); do
             if curl -fsS --max-time 55 "$base/healthz" | jq -e '.ok == true and .memory == "ledger"' &&
                curl -fsS --max-time 12 "$base/income/services" | jq -e '.live == true and .asset == "USDC" and .network == "base" and (.services | has("pack-head") and has("scamcheck-text"))'; then
               echo 'Health, memory and public catalog passed'
               exit 0
             fi
-            if [ "$n" -lt 3 ]; then sleep 10; fi
+            if [ "$n" -lt 8 ]; then sleep 15; fi
           done
-          echo '::error::DARWIN health, ledger or checkout unavailable after three attempts'
+          echo '::error::DARWIN health, ledger or checkout unavailable after eight attempts'
           exit 1

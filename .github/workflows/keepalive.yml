@@ -30,6 +30,15 @@ on:
     # would kill the24/7 income streams (DARWIN_STREAMS_AUTO) — ping every
     # 10 min to keep the free instance awake all month (744h < 750h free
     # quota). Cost stays $0; uptime stays24/7.
+    #
+    # SCHEDULE IS BROKEN PLATFORM-WIDE (2026-12-19, community #207346/#214082):
+    # since May 2026 GitHub delays/drops scheduled runs — median delay ~13h,
+    # a */5 cron measured at ~2 runs/day. This */10 schedule delivers only
+    # ~5 runs/day (measured), so it is the FALLBACK only. The real cadence:
+    # the live Render app (storefront_preview.keepalive_dispatch) POSTs
+    # workflow_dispatch here every 10 min — dispatch bypasses the broken
+    # schedule queue and starts in seconds, and the runner's GET /healthz is
+    # the external inbound traffic that keeps the free instance awake.
     - cron: "*/10 * * * *"
   workflow_dispatch: {}
 
@@ -50,7 +59,7 @@ jobs:
             exit 0
           fi
           for i in 1 2 3; do
-            CODE=$(curl -s -o /tmp/m.json -w "%{http_code}" --max-time 25 "$URL/metrics" || echo 000)
+            CODE=$(curl -s -o /tmp/m.json -w "%{http_code}" --max-time 55 "$URL/healthz" || echo 000)
             if [ "$CODE" = "200" ]; then
               echo "### DARWIN live console reachable — $URL" >> "$GITHUB_STEP_SUMMARY"
               echo '```json' >> "$GITHUB_STEP_SUMMARY"
