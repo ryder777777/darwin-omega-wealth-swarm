@@ -3,7 +3,7 @@
   "name": "io.github.ryder777777/darwin-income-mcp",
   "description": "x402 pay-per-call intel MCP: 17 tools, USDC on Base, pay per call, no API key.",
   "title": "DARWIN Income MCP (x402 pay-per-call)",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "websiteUrl": "https://darwin-omega-wealth-swarm-jfzg.onrender.com",
   "remotes": [
     {
