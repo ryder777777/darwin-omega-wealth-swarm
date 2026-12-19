@@ -7,7 +7,7 @@ billing; the wallet in the request does the paying.
 
 ## Start with a free quote
 
-[Browse products](https://darwin-omega-wealth-swarm-grj8.onrender.com/income/landing) · [Read the free catalog](https://darwin-omega-wealth-swarm-grj8.onrender.com/income/services) · [MCP connection settings](server.json)
+[Browse products](https://darwin-omega-wealth-swarm-jfzg.onrender.com/income/landing) · [Read the free catalog](https://darwin-omega-wealth-swarm-jfzg.onrender.com/income/services) · [MCP connection settings](server.json)
 
 | Goal | First step | What to expect |
 |---|---|---|

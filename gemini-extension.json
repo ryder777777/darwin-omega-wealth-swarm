@@ -5,11 +5,11 @@
   "version": "1.0.0",
   "mcpServers": {
     "darwin-income": {
-      "url": "https://darwin-omega-wealth-swarm-grj8.onrender.com/income/mcp",
+      "url": "https://darwin-omega-wealth-swarm-jfzg.onrender.com/income/mcp",
       "transport": "streamable-http"
     }
   },
-  "homepage": "https://darwin-omega-wealth-swarm-grj8.onrender.com",
+  "homepage": "https://darwin-omega-wealth-swarm-jfzg.onrender.com",
   "repository": "https://github.com/ryder777777/darwin-omega-wealth-swarm",
   "license": "MIT",
   "keywords": ["x402", "usdc", "mcp", "payments", "intel"]

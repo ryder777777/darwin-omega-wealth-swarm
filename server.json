@@ -4,16 +4,16 @@
   "description": "x402 pay-per-call intel MCP: 17 tools, USDC on Base, pay per call, no API key.",
   "title": "DARWIN Income MCP (x402 pay-per-call)",
   "version": "1.0.1",
-  "websiteUrl": "https://darwin-omega-wealth-swarm-grj8.onrender.com",
+  "websiteUrl": "https://darwin-omega-wealth-swarm-jfzg.onrender.com",
   "remotes": [
     {
       "type": "streamable-http",
-      "url": "https://darwin-omega-wealth-swarm-grj8.onrender.com/income/mcp"
+      "url": "https://darwin-omega-wealth-swarm-jfzg.onrender.com/income/mcp"
     }
   ],
   "icons": [
     {
-      "src": "https://darwin-omega-wealth-swarm-grj8.onrender.com/favicon.ico",
+      "src": "https://darwin-omega-wealth-swarm-jfzg.onrender.com/favicon.ico",
       "mimeType": "image/png",
       "sizes": [
         "32x32",

@@ -12,4 +12,4 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: no-op
-        run: echo "x402 demo endpoint retired — live service: x402 income API on Render"
+        run: 'echo "x402 demo endpoint retired — live service: x402 income API on Render"'
