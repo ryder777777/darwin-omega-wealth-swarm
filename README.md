@@ -41,6 +41,17 @@ Use the [offline operator report](MEASUREMENT.md) to summarize dated observation
 
 The free catalog shows prices per request. For example, if a service quotes 0.05 USDC, 100 identical calls would cost 5 USDC before any fees. This example is not a current quote. A 402 response requests authorization. It does not confirm payment or delivery.
 
+## Check batch results offline
+
+Compare redacted examples before delivery. With Python 3.10+ from the repository root, run
+
+```sh
+echo '[{"expected":{"count":2},"actual":{"count":2.0}}]' | python quality/check_results.py
+python -m unittest discover -s quality -p test_results.py
+```
+
+Pass an array of 1–1,000 pairs with exactly the keys `expected` and `actual` (1 MB maximum). The report contains only the count and one-based failing row numbers. Exit codes are 0 for match, 1 for mismatch and 2 for invalid input. Object order is ignored. Array order matters. Numeric comparison uses Python numeric equality, so 2 and 2.0 match but true and 1 differ. Use strings for exact monetary decimals. The tool makes no network calls and never initiates checkout.
+
 ## This repository
 
 This is the **public storefront** for the DARWIN service: product
@@ -52,4 +63,3 @@ published here. Use the catalog for current product details.
 
 [All rights reserved](LICENSE) © ryder777777 — source and service materials
 may not be copied, redistributed or resold.
-
