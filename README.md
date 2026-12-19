@@ -6,6 +6,7 @@ EVM risk intel, drainer signatures, scam screening and daily briefs in
 billing; the wallet in the request does the paying.
 
 [![Listed on PaidMCP](https://paidmcp.dev/badge/darwin-income.svg)](https://paidmcp.dev/mcp/darwin-income)
+[![Glama](https://glama.ai/mcp/servers/io.github.ryder777777/darwin-income-mcp/badges/score.svg)](https://glama.ai/mcp/connectors/io.github.ryder777777/darwin-income-mcp) — listed on [Glama](https://glama.ai/mcp/connectors/io.github.ryder777777/darwin-income-mcp): browse tools, check the quality score, or test the server online in the [MCP Inspector](https://glama.ai/mcp/inspector).
 
 ## Start with a free quote
 
