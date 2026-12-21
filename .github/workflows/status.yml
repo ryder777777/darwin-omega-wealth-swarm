@@ -32,19 +32,47 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: overlay private core source (implementation is not published here)
         run: |
           git clone --depth 1 "https://x-access-token:${{ secrets.DARWIN_DATA_TOKEN }}@github.com/ryder777777/darwin-core.git" /tmp/darwin-core
           tar -C /tmp/darwin-core --exclude=.git -cf - . | tar -xf - -C .
           ls darwin >/dev/null && echo "core source overlaid"
-      - uses: actions/setup-python@v5
+      - name: restore private data store (darwin-data)
+        run: |
+          rm -rf data
+          git clone --depth 1 "https://x-access-token:${{ secrets.DARWIN_DATA_TOKEN }}@github.com/ryder777777/darwin-data.git" data
+          echo "restored data store: $(find data -maxdepth 2 -type f | wc -l) files (top levels)"
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: install
         run: |
           python -m pip install --quiet --upgrade pip
           python -m pip install --quiet -r requirements.txt
+      - name: Verify HF_TOKEN is valid for publish
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys, urllib.request, urllib.error
+          tok = os.environ.get("HF_TOKEN", "").strip()
+          if not tok:
+              print("::error::secrets.HF_TOKEN is empty — set a Hugging Face WRITE token in repo Settings > Secrets > Actions > HF_TOKEN")
+              sys.exit(1)
+          req = urllib.request.Request("https://huggingface.co/api/whoami-v2", headers={"Authorization": f"Bearer {tok}", "User-Agent": "darwin-hf-preflight/1.0"})
+          try:
+              with urllib.request.urlopen(req, timeout=20) as r:
+                  body = json.loads(r.read().decode("utf-8", "replace"))
+                  print(f"HF token OK — authenticated as: {body.get('name', 'unknown')} (HTTP {r.status})")
+          except urllib.error.HTTPError as e:
+              print(f"::error::HF_TOKEN failed HF whoami check (HTTP {e.code}). Replace repo secret HF_TOKEN with a fresh WRITE token from https://huggingface.co/settings/tokens")
+              sys.exit(1)
+          except Exception as e:
+              print(f"::error::Could not reach huggingface.co/api/whoami-v2: {e}")
+              sys.exit(1)
+          PY
+
       - name: publish
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
@@ -67,3 +95,12 @@ jobs:
                 f"{lanes.get('ready')}/{lanes.get('lanes_total')} lanes ready")
           assert d.get("generated"), "status.json has no timestamp"
           PY
+
+      - name: Explain failure in summary
+        if: failure()
+        run: |
+          echo "### Why status failed — quick triage" >> "$GITHUB_STEP_SUMMARY"
+          echo "Open the failed step log above for the exact Python traceback." >> "$GITHUB_STEP_SUMMARY"
+          echo "- Verify HF_TOKEN failed -> update repo secret HF_TOKEN (write token for dataset Ryder7777/darwin-swarm-memory)." >> "$GITHUB_STEP_SUMMARY"
+          echo "- Data restore failed -> refresh DARWIN_DATA_TOKEN (read access to private repo ryder777777/darwin-data)." >> "$GITHUB_STEP_SUMMARY"
+          echo "- tools/publish_status.py raised -> fix code in private repo ryder777777/darwin-core (tools/ comes from darwin-core overlay)." >> "$GITHUB_STEP_SUMMARY"

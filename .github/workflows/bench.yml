@@ -34,7 +34,7 @@ jobs:
           mv /tmp/darwin-core/.git .git
           git remote set-url origin "https://x-access-token:${{ secrets.DARWIN_DATA_TOKEN }}@github.com/ryder777777/darwin-core.git"
           ls darwin >/dev/null && echo "core source overlaid (git = private core)"
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: Download ARC-AGI-2 public set
