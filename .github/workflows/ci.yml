@@ -18,13 +18,13 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: overlay private core source (implementation is not published here)
         run: |
           git clone --depth 1 "https://x-access-token:${{ secrets.DARWIN_DATA_TOKEN }}@github.com/ryder777777/darwin-core.git" /tmp/darwin-core
           tar -C /tmp/darwin-core --exclude=.git -cf - . | tar -xf - -C .
           ls darwin >/dev/null && echo "core source overlaid"
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip

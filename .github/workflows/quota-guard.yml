@@ -1,21 +1,15 @@
 name: quota guard
 
-# LIMITS-FULL-NA-HO (2026-12-14): automated daily check so NO free limit can
-# silently run out. Two jobs, one cheap run/day (~1 min):
-#   1. Render  : services must stay exactly 1, plan free, not suspended
-#                (750 h/mo is workspace-wide — a 2nd service = instant over;
-#                 suspension = we must know the same day)
-#   2. Actions : current-month minutes must stay under 1800/2000 (90%)
-#                (path filters keep burn ~1850 projected; this is the alarm)
-# Failure = job red (GitHub emails repo owner) + a QUOTA ALERT issue in the
-# repo so it cannot be missed. UptimeRobot separately alerts on Render-down.
+# Manual quota/health guard (schedule kept disabled since 2026-12-16 — repo is public,
+# so this repo's own GitHub Actions runs are free).
+# Fixed 2026-12-21:
+#   - Render list API returns a bare JSON array of {"service": {...}} wrappers; suspended legacy
+#     services (e.g. grj8) consume 0 instance-hours, so only non-suspended free services count
+#     against the 750h shared pool.
+#   - Account billing 'Minutes' usage includes private repos, not this public repo; report minutes
+#     as a warning / step summary instead of failing this public repo's badge on account-wide usage.
 
 on:
-  # DISABLED 2026-12-16: repo is PUBLIC now (unlimited free Actions) — the
-  # private2000-min budget no longer applies to this repo. Re-enable only if
-  # the repo goes private again. Manual dispatch still works below.
-  # schedule:
-  #   - cron: "17 6 * * *"
   workflow_dispatch: {}
 
 permissions:
@@ -29,72 +23,118 @@ concurrency:
 jobs:
   render-guard:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - name: Render — exactly1 service, plan free, not suspended
+      - name: Render — live service plan free, not suspended, 1 active service
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
         run: |
-          set -uo pipefail
-          fail=0
-          RESP=$(curl -sS -H "Authorization: Bearer $RENDER_API_KEY" "https://api.render.com/v1/services?limit=100")
-          COUNT=$(printf '%s' "$RESP" | python3 -c "import json,sys;d=json.load(sys.stdin);print(len(d if isinstance(d,list) else d.get('services',[])))" 2>/dev/null || echo "-1")
-          echo "services=$COUNT"
-          if [ "$COUNT" != "1" ]; then
-            echo "::error::QUOTA RISK: Render services=$COUNT (must be exactly1 — 750h shared)"
-            fail=1
-          fi
-          DET=$(curl -sS -H "Authorization: Bearer $RENDER_API_KEY" "https://api.render.com/v1/services/srv-dcir0dhksfps739eedv0")
-          PLAN=$(printf '%s' "$DET" | python3 -c "import json,sys;d=json.load(sys.stdin);s=d.get('service',d);det=s.get('serviceDetails') or {};print(det.get('plan'),'|',s.get('suspended'))" 2>/dev/null || echo "fetch-error")
-          echo "plan|suspended = $PLAN"
-          case "$PLAN" in
-            "free | not_suspended") echo "Render guard OK";;
-            *) echo "::error::QUOTA RISK: Render state = $PLAN"; fail=1;;
-          esac
-          exit $fail
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, sys, urllib.request, urllib.error
+
+          key = os.environ.get("RENDER_API_KEY", "").strip()
+          if not key:
+              print("::error::RENDER_API_KEY secret missing", flush=True)
+              sys.exit(1)
+          hdrs = {"Authorization": f"Bearer {key}", "Accept": "application/json", "User-Agent": "darwin-quota-guard/2.0"}
+
+          def getj(url):
+              req = urllib.request.Request(url, headers=hdrs)
+              with urllib.request.urlopen(req, timeout=20) as r:
+                  return json.loads(r.read().decode("utf-8", "replace"))
+
+          def unwrap_service(row):
+              return row.get("service", row) if isinstance(row, dict) else {}
+
+          fail = 0
+          try:
+              lst = getj("https://api.render.com/v1/services?limit=100")
+              rows = lst if isinstance(lst, list) else lst.get("services", [])
+              svcs = [unwrap_service(r) for r in rows]
+              active = [s for s in svcs if s.get("suspended", "not_suspended") != "suspended"]
+              active_free = [s for s in active if (s.get("serviceDetails") or {}).get("plan") == "free"]
+              print(f"Total Render services={len(svcs)}, active (not suspended)={len(active)}, active free-plan={len(active_free)}")
+              if len(active_free) > 1:
+                  print(f"::error::QUOTA RISK: {len(active_free)} non-suspended free services share 750h/mo")
+                  fail = 1
+          except Exception as e:
+              print(f"::error::Could not list Render services: {e}")
+              fail = 1
+
+          try:
+              det = getj("https://api.render.com/v1/services/srv-dcir0dhksfps739eedv0")
+              s = unwrap_service(det)
+              plan = (s.get("serviceDetails") or {}).get("plan")
+              susp = s.get("suspended")
+              name = s.get("name") or s.get("id")
+              print(f"Target service {name}: plan={plan} suspended={susp}")
+              if plan != "free" or susp == "suspended":
+                  print(f"::error::QUOTA RISK: target service plan={plan} suspended={susp}")
+                  fail = 1
+          except Exception as e:
+              print(f"::error::Could not read target service srv-dcir0dhksfps739eedv0: {e}")
+              fail = 1
+
+          sys.exit(fail)
+          PY
 
   gh-minutes-guard:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - name: Actions — current month under 1800/2000
+      - name: Actions — report account minutes (informational on public repo)
         env:
           QUOTA_PAT: ${{ secrets.QUOTA_PAT }}
+          REPO_PRIVATE: ${{ github.event.repository.private }}
         run: |
           set -uo pipefail
           MONTH=$(date -u +%Y-%m)
-          USED=$(curl -sS -H "Authorization: Bearer $QUOTA_PAT" "https://api.github.com/users/ryder777777/settings/billing/usage" | python3 -c "
+          RESP=$(curl -sS -m 20 -H "Authorization: Bearer $QUOTA_PAT" "https://api.github.com/users/ryder777777/settings/billing/usage" || true)
+          USED=$(printf '%s' "$RESP" | python3 -c "
           import json,sys
           d=json.load(sys.stdin)
           m='$MONTH'
-          print(sum(i.get('quantity',0) for i in d.get('usageItems',[]) if str(i.get('date','')).startswith(m) and i.get('unitType')=='Minutes'))" 2>/dev/null || echo "-1")
-          echo "$MONTH Actions minutes used: $USED / 2000"
-          if [ "$USED" = "-1" ]; then
-            echo "::error::could not read Actions usage (billing API)"
-            exit 1
+          print(sum(i.get('quantity',0) for i in d.get('usageItems',[]) if str(i.get('date','')).startswith(m) and i.get('unitType')=='Minutes'))" 2>/dev/null || echo "unavailable")
+          echo "$MONTH Actions billed minutes (account-wide, mainly private repos): $USED"
+          {
+            echo "### GitHub Actions minutes summary"
+            echo "- Month: \`$MONTH\`"
+            echo "- Reported account minutes: **$USED** (2000-min free allowance applies to private repos)"
+            echo "- This repository is public (\`private=$REPO_PRIVATE\`): its own GitHub Actions runs are free and do not consume that 2000-minute budget."
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$USED" = "unavailable" ]; then
+            echo "::warning::Could not read account billing minutes (check QUOTA_PAT scope/validity) — non-blocking on public repo."
+          elif [ "$REPO_PRIVATE" != "true" ]; then
+            echo "::notice::Repo is public — minutes usage reported for visibility only."
+          else
+            if python3 -c "import sys;sys.exit(0 if float('$USED')>=1800 else 1)" 2>/dev/null; then
+              echo "::error::QUOTA RISK: private repo minutes $USED/2000 (>=1800)"; exit 1
+            fi
           fi
-          if python3 -c "import sys;sys.exit(0 if float('$USED')>=1800 else 1)"; then
-            echo "::error::QUOTA RISK: Actions usage $USED/2000 (>=1800) — cut crons now"
-            exit 1
-          fi
-          echo "Actions guard OK"
+          exit 0
 
   alert-issue:
-    needs: [render-guard, gh-minutes-guard]
+    needs: [render-guard]
     if: failure()
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - name: Open or comment QUOTA ALERT issue
+      - name: Open or comment QUOTA ALERT issue (Render suspension/over-quota)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -uo pipefail
+          set -euo pipefail
           TITLE="QUOTA ALERT — free limit at risk"
           EXISTING=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "QUOTA ALERT in:title" --json number --jq '.[0].number // empty')
-          BODY="Automated quota-guard detected a limit risk at $(date -u +%FT%TZ) — run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+          BODY=$(cat <<EOF
+          Automated quota-guard detected a Render quota/suspension risk at $(date -u +%FT%TZ) — run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
 
-          Check NOW (never let a free limit fill):
-          - Render: services must stay =1, plan free, not suspended
-          - GitHub Actions: month usage must stay <1800/2000
-          - Rules: system/blueprint-2026-12-14.md §2.D"
+          Check now:
+          - Live service srv-dcir0dhksfps739eedv0 plan must be \`free\` and not suspended
+          - Only 1 non-suspended free-plan Render service should share the 750h/mo pool (suspended legacy services use 0 hours)
+          EOF
+          )
           if [ -n "$EXISTING" ]; then
             gh issue comment "$EXISTING" --repo "$GITHUB_REPOSITORY" --body "$BODY"
           else

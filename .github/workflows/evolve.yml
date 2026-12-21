@@ -29,7 +29,7 @@ jobs:
       # died on FileNotFoundError (evolve runs 8-10). Checkout first, then the
       # overlay tars core ON TOP (core ships no .github, so it survives) and
       # the .git swap below still makes git = private core.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: overlay private core source (implementation is not published here)
         run: |
           git clone "https://x-access-token:${{ secrets.DARWIN_DATA_TOKEN }}@github.com/ryder777777/darwin-core.git" /tmp/darwin-core
@@ -46,7 +46,7 @@ jobs:
           git clone --depth 1 \
             "https://x-access-token:${{ secrets.DARWIN_DATA_TOKEN }}@github.com/ryder777777/darwin-data.git" data
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
