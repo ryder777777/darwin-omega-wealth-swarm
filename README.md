@@ -8,6 +8,83 @@ billing; the wallet in the request does the paying.
 [![Listed on PaidMCP](https://paidmcp.dev/badge/darwin-income.svg)](https://paidmcp.dev/mcp/darwin-income)
 [![Glama](https://glama.ai/mcp/servers/io.github.ryder777777/darwin-income-mcp/badges/score.svg)](https://glama.ai/mcp/connectors/io.github.ryder777777/darwin-income-mcp) — listed on [Glama](https://glama.ai/mcp/connectors/io.github.ryder777777/darwin-income-mcp): browse tools, check the quality score, or test the server online in the [MCP Inspector](https://glama.ai/mcp/inspector).
 
+## Quickstart (MCP client)
+
+DARWIN Income is a remote **streamable-HTTP** MCP server — no local install,
+no API key and no DARWIN account:
+
+- Endpoint: `https://darwin-omega-wealth-swarm-jfzg.onrender.com/income/mcp`
+- Registry name: `io.github.ryder777777/darwin-income-mcp` (see `server.json`, v1.0.2)
+- Billing: pay-per-call in **USDC on Base** via x402. The exact amount, asset
+  and payee wallet are returned in each payment challenge — always check them
+  before signing.
+
+### 1. Configure a supported MCP client
+
+Add this remote server to your client's MCP configuration (option names vary
+slightly by client; the URL is canonical):
+
+```json
+{
+  "mcpServers": {
+    "darwin-income": {
+      "type": "http",
+      "url": "https://darwin-omega-wealth-swarm-jfzg.onrender.com/income/mcp"
+    }
+  }
+}
+```
+
+### 2. Discover tools and prices (free)
+
+`initialize` and `tools/list` are free:
+
+```sh
+curl -s https://darwin-omega-wealth-swarm-jfzg.onrender.com/income/mcp \
+  -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
+```
+
+The live `tools/list` currently returns **17 tools** (for example
+`risk-digest`, `scamcheck-text`, `pack-head`, `full-pack`, `scope-intel`).
+Each tool description states its price. The free HTTP catalog at
+`GET /income/services` also lists prices and the payee wallet.
+
+### 3. Make a first call
+
+Discovery is free. A priced tool is charged only after payment succeeds.
+Calling it without payment first returns the x402 terms — no tool runs and
+nothing is charged:
+
+```sh
+curl -s https://darwin-omega-wealth-swarm-jfzg.onrender.com/income/mcp \
+  -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"scamcheck-text","arguments":{"text":"Connect your wallet now to claim your airdrop"}}}'
+```
+
+Sample response (abridged):
+
+```json
+{"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"{\"x402Version\": 1, \"error\": \"payment required\", \"accepts\": [{\"scheme\": \"exact\", \"network\": \"base\", \"resource\": \"mcp://darwin-income/scamcheck-text\", \"maxAmountRequired\": \"100000\", \"asset\": \"0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913\", \"payTo\": \"0xdf84a9763146e6d6f61f5E34F53baDD8c9392537\", \"maxTimeoutSeconds\": 300}]}`}"}]}}
+```
+
+`100000` is the amount in USDC's smallest unit at 6 decimals, i.e. **0.10 USDC**
+for `scamcheck-text`. To complete the call, an x402-aware client signs the
+EIP-3009 payment for exactly that amount/payee and repeats the same
+`tools/call`; the server verifies settlement before returning the result.
+
+### Wallet requirements and charging
+
+- You need a **Base wallet holding USDC** for the exact challenged amount.
+  Payment is a signed EIP-3009 authorization — **never send wallet secrets
+  or private keys** to this server or any client claiming to represent it.
+- **Charged only on a successful paid call.** `initialize`, `tools/list`
+  and the catalog are free; an unpaid priced call executes nothing.
+- The payment challenge is authoritative: verify `network`, `asset`,
+  `payTo` and `maxAmountRequired` before approving. Keep the payment
+  receipt returned with a successful call.
+- Remove personal data from any text before sending it to screening tools.
+
 ## Start with a free quote
 
 [Browse products](https://darwin-omega-wealth-swarm-jfzg.onrender.com/income/landing) · [Read the free catalog](https://darwin-omega-wealth-swarm-jfzg.onrender.com/income/services) · [MCP connection settings](server.json)
