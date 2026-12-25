@@ -12,22 +12,14 @@ name: income
 # guard, 2026-12-15).
 
 on:
-  # QUOTA GUARD (2026-12-14): ALL schedules disabled — Actions budget was at
-  # 1550/2000 by Dec 14 and this thread is paused by owner ("focus darwin").
-  # The old quick-ping targeted darwin-income.onrender.com which no longer
-  # exists (404), so it kept nothing alive. Re-enable by restoring crons:
-  #   quick   : "3,13,23,33,43,53 * * * *"  (~52 min/mo)
-  #   content : "53 5 * * *"                (~6 min/mo)
-  #   pack    : "37 4 * * 1"                (~2 min/mo)
-  #   watch   : "29 * * * *"                (~7 min/mo)
-  #
-  # RE-ENABLED (2026-12-15, "money machine" directive): content + pack only
-  # (~8 min/mo — quota-safe; feeds /blog freshness and the full-pack/pack-head
-  # product both buyers and nohumans' auto-purchase cap read). quick stays
-  # off (dead target), watch stays off (7 min/mo, low value).
+  # Public repository: standard GitHub-hosted runners are free. Keep quick
+  # checks lightweight and retain a 6-hour opportunity watch cadence.
+  # The live catalog is the jfzg Render host; no stream here spends funds.
   schedule:
+    - cron: "3,33 * * * *"   # catalog health, drafts and no-payment probe
     - cron: "53 5 * * *"   # content: weekly intel note refresh (~6 min/mo)
     - cron: "37 4 * * 1"   # pack: fingerprint pack rebuild (~2 min/mo)
+    - cron: "29 */6 * * *" # watch: public opportunity discovery
   workflow_dispatch:
     inputs:
       only:
@@ -75,10 +67,10 @@ jobs:
         id: pick
         run: |
           case "${GITHUB_EVENT_NAME}:${GITHUB_SCHEDULE:-}" in
-            "schedule:3,13,23,33,43,53 * * * *"*) ONLY="bounty-drafts,catalog-ping,catalog-snapshot,payment-probe";;
+            "schedule:3,33 * * * *"*) ONLY="bounty-drafts,catalog-ping,catalog-snapshot,payment-probe";;
             "schedule:53 5 * * *"*)   ONLY="content-engine,ledger-reporter";;
             "schedule:37 4 * * 1"*)   ONLY="pack-builder";;
-            "schedule:29 * * * *"*)   ONLY="watchlist";;
+            "schedule:29 */6 * * *"*)   ONLY="watchlist";;
             *)                        ONLY="${{ github.event.inputs.only }}";;
           esac
           echo "only=$ONLY" >> "$GITHUB_OUTPUT"
@@ -87,6 +79,7 @@ jobs:
         env:
           DARWIN_INCOME_LEDGER: ${{ github.workspace }}/data/income_ledger.jsonl
           DARWIN_INCOME_URL: ${{ vars.DARWIN_INCOME_URL }}
+          DARWIN_PAY_TO: ${{ vars.DARWIN_PAY_TO }}
           DARWIN_FINDINGS_FEED: ${{ vars.DARWIN_FINDINGS_FEED }}
           DARWIN_AFFILIATES: ${{ vars.DARWIN_AFFILIATES }}
         run: |

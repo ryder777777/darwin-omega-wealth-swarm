@@ -65,7 +65,7 @@ curl -s https://darwin-omega-wealth-swarm-jfzg.onrender.com/income/mcp \
 Sample response (abridged):
 
 ```json
-{"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"{\"x402Version\": 1, \"error\": \"payment required\", \"accepts\": [{\"scheme\": \"exact\", \"network\": \"base\", \"resource\": \"mcp://darwin-income/scamcheck-text\", \"maxAmountRequired\": \"100000\", \"asset\": \"0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913\", \"payTo\": \"0xdf84a9763146e6d6f61f5E34F53baDD8c9392537\", \"maxTimeoutSeconds\": 300}]}`}"}]}}
+{"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"{\"x402Version\": 1, \"error\": \"payment required\", \"accepts\": [{\"scheme\": \"exact\", \"network\": \"base\", \"resource\": \"mcp://darwin-income/scamcheck-text\", \"maxAmountRequired\": \"100000\", \"asset\": \"0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913\", \"payTo\": \"0xbA1b28D0d5803eD35d2D927282F3c8108Fe97907\", \"maxTimeoutSeconds\": 300}]}`}"}]}}
 ```
 
 `100000` is the amount in USDC's smallest unit at 6 decimals, i.e. **0.10 USDC**
