@@ -31,31 +31,26 @@ concurrency:
   group: darwin-income
   cancel-in-progress: false
 
-# repo default GITHUB_TOKEN is read-only; the artifacts commit needs write
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   streams:
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
-      - uses: actions/checkout@v5
-      - name: overlay private core source (implementation is not published here)
-        run: |
-          git clone --depth 1 "https://x-access-token:${{ secrets.DARWIN_DATA_TOKEN }}@github.com/ryder777777/darwin-core.git" /tmp/darwin-core
-          tar -C /tmp/darwin-core --exclude=.git -cf - . | tar -xf - -C .
-          ls darwin >/dev/null && echo "core source overlaid"
-
-      # data/ is NOT in this (public) repo — it lives in the PRIVATE
-      # darwin-data store. Restore it before any stream reads the feed.
-      - name: restore private data store (darwin-data)
-        run: |
-          rm -rf data
-          git clone --depth 1 \
-            "https://x-access-token:${{ secrets.DARWIN_DATA_TOKEN }}@github.com/ryder777777/darwin-data.git" data
-          echo "restored: $(find data -type f | wc -l) files"
-
+      - name: Load private core
+        uses: actions/checkout@v5
+        with:
+          repository: ryder777777/darwin-core
+          token: ${{ secrets.DARWIN_DATA_TOKEN }}
+          persist-credentials: false
+      - name: Load private data store
+        uses: actions/checkout@v5
+        with:
+          repository: ryder777777/darwin-data
+          token: ${{ secrets.DARWIN_DATA_TOKEN }}
+          path: data
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
@@ -65,18 +60,22 @@ jobs:
 
       - name: pick schedule by cron
         id: pick
+        env:
+          GITHUB_SCHEDULE: ${{ github.event.schedule }}
+          MANUAL_ONLY: ${{ inputs.only }}
         run: |
           case "${GITHUB_EVENT_NAME}:${GITHUB_SCHEDULE:-}" in
             "schedule:3,33 * * * *"*) ONLY="bounty-drafts,catalog-ping,catalog-snapshot,payment-probe";;
             "schedule:53 5 * * *"*)   ONLY="content-engine,ledger-reporter";;
             "schedule:37 4 * * 1"*)   ONLY="pack-builder";;
             "schedule:29 */6 * * *"*)   ONLY="watchlist";;
-            *)                        ONLY="${{ github.event.inputs.only }}";;
+            *)                        ONLY="$MANUAL_ONLY";;
           esac
           echo "only=$ONLY" >> "$GITHUB_OUTPUT"
 
       - name: run streams
         env:
+          ONLY: ${{ steps.pick.outputs.only }}
           DARWIN_INCOME_LEDGER: ${{ github.workspace }}/data/income_ledger.jsonl
           DARWIN_INCOME_URL: ${{ vars.DARWIN_INCOME_URL }}
           DARWIN_PAY_TO: ${{ vars.DARWIN_PAY_TO }}
@@ -93,7 +92,7 @@ jobs:
           export DARWIN_REPORT_DIR="$PWD/data/reports"
           export DARWIN_CATALOG_DIR="$PWD/data/catalog"
           export DARWIN_WATCHLIST_DIR="$PWD/data/watchlist"
-          python -m darwin.income.streams --once --only "${{ steps.pick.outputs.only }}"
+          python -m darwin.income.streams --once --only "$ONLY"
           echo "### Darwin income streams" >> "$GITHUB_STEP_SUMMARY"
           python -m darwin.income.agent_client >> "$GITHUB_STEP_SUMMARY" || true
 
@@ -103,6 +102,9 @@ jobs:
           git config --global user.email "sahilridder@gmail.com"
           # data/ lives in the PRIVATE darwin-data repo (public main = leak guard)
           cd data
+          test "$(git rev-parse --show-toplevel)" = "$PWD"
           git add -A
-          git commit -m "income(streams): runner artifacts" || echo "nothing to commit"
-          git push origin HEAD || (sleep 15 && git push origin HEAD) || echo "push skipped after retry"
+          git diff --cached --quiet && exit 0
+          git commit -m "income(streams): runner artifacts"
+          git push origin HEAD || (sleep 15 && git push origin HEAD)
+
