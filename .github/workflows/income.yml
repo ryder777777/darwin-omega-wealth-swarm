@@ -66,13 +66,45 @@ jobs:
     needs: access
     if: ${{ !cancelled() && github.repository == 'ryder777777/darwin-omega-wealth-swarm' && (needs.access.result == 'success' || github.event.schedule == '17 */3 * * *') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@v5
         with:
           repository: ryder777777/darwin-data
           token: ${{ secrets.DARWIN_DATA_TOKEN }}
           path: data
+      - name: Load Darwin roster only
+        uses: actions/checkout@v5
+        with:
+          repository: ryder777777/darwin-core
+          token: ${{ secrets.DARWIN_DATA_TOKEN }}
+          persist-credentials: false
+          path: profiles
+          sparse-checkout: darwin/genome.py
+          sparse-checkout-cone-mode: false
+      - name: Generate synthetic QA inputs on free route
+        env:
+          MODEL_KEY: ${{ secrets.OPENROUTER_KEY }}
+        run: |
+          python3 -I - <<'PY'
+          import os,json,urllib.request,pathlib
+          result={'status':'no_key','cases':[]}
+          if os.getenv('MODEL_KEY'):
+              try:
+                  prompt='Return only JSON array of 8 distinct short fictional product names with commas or Unicode accents for testing a CSV cleaner. No formulas.'
+                  payload=dict(model='openrouter/free',messages=[dict(role='user',content=prompt)],max_tokens=350)
+                  req=urllib.request.Request('https://openrouter.ai/api/v1/chat/completions',data=json.dumps(payload).encode(),headers={'Authorization':'Bearer '+os.environ['MODEL_KEY'],'Content-Type':'application/json'})
+                  with urllib.request.urlopen(req,timeout=25) as response:
+                      answer=json.loads(response.read(100000))
+                  cases=json.loads(answer['choices'][0]['message']['content'].strip().removeprefix('```json').removesuffix('```'))
+                  if not isinstance(cases,list): raise ValueError()
+                  cases=list(dict.fromkeys(s.strip() for s in cases if isinstance(s,str) and 1<=len(s.strip())<=60 and s.strip()[0].isalnum() and s.isprintable()))[:8]
+                  if not cases: raise ValueError()
+                  result=dict(status='ok',model=answer.get('model'),cases=cases)
+              except Exception as e:
+                  result['status']=type(e).__name__+str(getattr(e,'code',''))
+          pathlib.Path('qa_inputs.json').write_text(json.dumps(result))
+          PY
       - name: Process approved private work and build checked catalog
         run: |
           python3 -I - <<'PY'
@@ -132,6 +164,29 @@ jobs:
               assert len(list(csv.reader(io.StringIO(result))))==info['service_count']+1
               save('service_catalog.csv',result)
               status={'catalog_rows':info['service_count'],'self_tests':'passed','jobs':{}}
+              import runpy
+              roster=runpy.run_path('profiles/darwin/genome.py')['build_roster']()
+              model=json.loads(Path('qa_inputs.json').read_text())
+              def csv_case(label):
+                  stream=io.StringIO(newline='')
+                  csv.writer(stream).writerows([['name'],[' '+label+' '],[label]])
+                  assert list(csv.reader(io.StringIO(clean(stream.getvalue()))))==[['name'],[label]]
+              for label in model['cases']: csv_case(label)
+              checks={}
+              for agent in roster:
+                  label=agent.codename.strip()
+                  if agent.index%2:
+                      csv_case('Item, "'+label+'" '+str(agent.verbosity))
+                      checks[agent.agent_id]='csv'
+                  else:
+                      token='{item_'+str(agent.index)+'}'
+                      result=audit(dict(source={label:token},target={label:'अनुवाद'}))
+                      assert result['placeholders']==[label]
+                      checks[agent.agent_id]='locale'
+              status['profile_checks']=checks
+              status['model']=model
+              def reviewer(key):
+                  return roster[int(key[:8],16)%len(roster)]
               for p in sorted(inbox.glob('*'))[:50]:
                   if not re.fullmatch(r'[a-zA-Z0-9_-]{1,64}\.(csv|json)',p.name): continue
                   try:
@@ -145,8 +200,15 @@ jobs:
                           assert clean(value)==value
                       else:
                           value=json.dumps(audit(json.loads(src)),ensure_ascii=False,indent=2,sort_keys=True)
+                      agent=reviewer(key)
+                      if p.suffix=='.csv':
+                          rows=list(csv.reader(io.StringIO(value,newline='')))
+                          assert len(set(map(tuple,rows[1:])))==len(rows)-1
+                      else:
+                          original=json.loads(src)
+                          assert set(json.loads(value)['missing'])==set(original['source'])-set(original['target'])
                       save(name,value)
-                      status['jobs'][p.name]=dict(input_sha256=key,output=name,state='private_review')
+                      status['jobs'][p.name]=dict(reviewer=agent.agent_id,input_sha256=key,output=name,state='private_review')
                   except (ValueError,KeyError,TypeError,csv.Error,RecursionError):
                       status['jobs'][p.name]={'state':'invalid_input'}
               save('status.json',json.dumps(status,sort_keys=True,indent=2))
