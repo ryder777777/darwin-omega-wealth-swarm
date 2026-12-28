@@ -92,17 +92,30 @@ jobs:
           if os.getenv('MODEL_KEY'):
               try:
                   prompt='Return only JSON array of 8 distinct short fictional product names with commas or Unicode accents for testing a CSV cleaner. No formulas.'
-                  payload=dict(model='openrouter/free',messages=[dict(role='user',content=prompt)],max_tokens=350)
+                  payload=dict(model='openrouter/free',messages=[dict(role='user',content=prompt)],max_tokens=1200,reasoning={'enabled':False})
                   req=urllib.request.Request('https://openrouter.ai/api/v1/chat/completions',data=json.dumps(payload).encode(),headers={'Authorization':'Bearer '+os.environ['MODEL_KEY'],'Content-Type':'application/json'})
-                  with urllib.request.urlopen(req,timeout=25) as response:
+                  with urllib.request.urlopen(req,timeout=45) as response:
                       answer=json.loads(response.read(100000))
-                  cases=json.loads(answer['choices'][0]['message']['content'].strip().removeprefix('```json').removesuffix('```'))
+                  text=answer['choices'][0]['message'].get('content') or ''
+                  if '[' not in text or ']' not in text: raise ValueError()
+                  cases=json.loads(text[text.index('['):text.rindex(']')+1])
                   if not isinstance(cases,list): raise ValueError()
                   cases=list(dict.fromkeys(s.strip() for s in cases if isinstance(s,str) and 1<=len(s.strip())<=60 and s.strip()[0].isalnum() and s.isprintable()))[:8]
                   if not cases: raise ValueError()
                   result=dict(status='ok',model=answer.get('model'),cases=cases)
               except Exception as e:
                   result['status']=type(e).__name__+str(getattr(e,'code',''))
+          if not result['cases'] and os.getenv('MODEL_KEY'):
+              try:
+                  payload=dict(model='openrouter/free',messages=[dict(role='user',content='Give 8 invented short fruit product names. One name per line, plain text without numbering.')],max_tokens=1600)
+                  req=urllib.request.Request('https://openrouter.ai/api/v1/chat/completions',data=json.dumps(payload).encode(),headers={'Authorization':'Bearer '+os.environ['MODEL_KEY'],'Content-Type':'application/json'})
+                  with urllib.request.urlopen(req,timeout=45) as response:
+                      answer=json.loads(response.read(100000))
+                  lines=(answer['choices'][0]['message'].get('content') or '').splitlines()
+                  cases=[line.strip() for line in lines if 1<=len(line.strip())<=45 and line.strip()[0].isalpha() and line.isprintable()][:8]
+                  if cases: result=dict(status='ok',model=answer.get('model'),cases=cases)
+              except Exception as e:
+                  result['fallback']=type(e).__name__+str(getattr(e,'code',''))
           pathlib.Path('qa_inputs.json').write_text(json.dumps(result))
           PY
       - name: Process approved private work and build checked catalog
