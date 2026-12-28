@@ -89,13 +89,21 @@ jobs:
                   if re.search(r'proposal|security|exploit|vulnerab|pentest|cryptanal|trading|contest|hackathon|bug bounty', title, re.I):
                       continue
                   body = item.get('body') or ''
+                  if item.get('locked') or item.get('assignees') or item.get('author_association') not in ('OWNER','MEMBER','COLLABORATOR'):
+                      continue
+                  if re.search(r'not (?:in )?escrow|unpaid|manual invoice|manual payout|not pre-?funded|no escrow|how to claim.{0,60}comment|not funded|already claimed|entry fee|requires? kyc|india excluded|security research|cryptanalysis|offensive tooling',body,re.I|re.S):
+                      continue
+                  if not re.search(r'\$\s*[1-9]|\b[1-9][0-9.]*\s*(?:USD|USDC)\b',title+' '+body,re.I):
+                      continue
                   if re.search(r'would you consider|terms requested|seeking sponsorship|AI (is )?(prohibited|forbidden|not allowed)', body, re.I):
                       continue
                   if not re.search(r'doc(s|umentation)|readme|translat|i18n|localiz|data cleanup|unit test',title,re.I):
                       continue
                   if not re.search(r'escrow|prefund|pre-funded|on merge|upon merge|auto.?pay',body,re.I):
                       continue
-                  leads[item['html_url']] = dict(title=title, updated=item['updated_at'], verified=False)
+                  signals = {'AI':r'ai(?:-assisted)? (?:is )?(?:allowed|permitted|welcome)', 'India':'worldwide|open to india|india eligible', 'funding':'pre-?funded|funds held in escrow', 'merge':'automatic payout (?:on|upon) merge|paid automatically on merge', 'fees':'no fees|zero fees', 'KYC':'no kyc'}
+                  missing = [k for k,v in signals.items() if not re.search(v,body,re.I)]
+                  leads[item['html_url']] = dict(title=title, updated=item['updated_at'], missing=missing, verified=False)
               time.sleep(3)
           out = pathlib.Path('data/reward_candidates.json')
           assert not out.is_symlink()
