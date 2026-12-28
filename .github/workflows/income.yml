@@ -73,6 +73,86 @@ jobs:
           repository: ryder777777/darwin-data
           token: ${{ secrets.DARWIN_DATA_TOKEN }}
           path: data
+      - name: Process approved private work and build checked catalog
+        run: |
+          python3 -I - <<'PY'
+          import csv, io, json, re, hashlib, pathlib, math
+          from pathlib import Path
+          def clean(raw):
+              rows=list(csv.reader(io.StringIO(raw,newline=''),strict=True))
+              if not rows or not rows[0]: raise ValueError()
+              seen=set()
+              buf=io.StringIO(newline='')
+              writer=csv.writer(buf,lineterminator='\r\n')
+              for i,row in enumerate(rows):
+                  if not row and i: continue
+                  cells=tuple(c.strip() for c in row)
+                  if len(cells)!=len(rows[0]) or any(c.startswith(('=','@','+','-')) for c in cells): raise ValueError()
+                  if not i and (not all(cells) or len(set(cells))!=len(cells)): raise ValueError()
+                  if i and cells in seen: continue
+                  if i: seen.add(cells)
+                  writer.writerow(cells)
+              return buf.getvalue()
+          def audit(data):
+              a,b=data['source'],data['target']
+              if not all(isinstance(d,dict) and all(isinstance(v,str) for v in d.values()) for d in (a,b)): raise ValueError()
+              def tokens(s): return sorted(re.findall(r'\{[\w.]+\}|%[sd]',s))
+              return dict(missing=sorted(a.keys()-b.keys()),extra=sorted(b.keys()-a.keys()),
+                          empty=sorted(k for k in b if not b[k].strip()),
+                          placeholders=sorted(k for k in a.keys() & b.keys() if tokens(a[k])!=tokens(b[k])))
+          def tests():
+              x=clean('a,b\n 1 ,"x,y"\n1,"x,y"\n')
+              assert x=='a,b\r\n1,"x,y"\r\n' and clean(x)==x
+              for bad in ('a,b\n1','a,a\n1,2','x\n=SUM(A1)'):
+                  try: clean(bad)
+                  except ValueError: continue
+                  raise AssertionError()
+              assert audit(dict(source={'a':'Hi {name}','b':'B'},target={'a':'Hi','c':''}))==dict(missing=['b'],extra=['c'],empty=['c'],placeholders=['a'])
+          def run():
+              tests()
+              root=Path('data')
+              out=root/'work_results'
+              inbox=root/'approved_work'
+              catalog=root/'catalog'
+              if any(p.is_symlink() for p in [out,inbox,catalog,catalog/'snapshot.json']): raise ValueError()
+              out.mkdir(exist_ok=True)
+              def save(name,content):
+                  p=out/name
+                  if p.is_symlink(): raise ValueError()
+                  if not p.exists() or p.read_bytes()!=content.encode(): p.write_bytes(content.encode())
+              info=json.loads((catalog/'snapshot.json').read_text())
+              buf=io.StringIO(newline='')
+              w=csv.writer(buf)
+              w.writerow(['service','description','unit','advertised_usd'])
+              for k,v in sorted(info['services'].items()):
+                  price=v['price_usd']
+                  if not (k.strip() and v['desc'].strip() and v['unit'].strip() and math.isfinite(price) and price>=0): raise ValueError()
+                  w.writerow([k,v['desc'],v['unit'],price])
+              result=clean(buf.getvalue())
+              assert len(list(csv.reader(io.StringIO(result))))==info['service_count']+1
+              save('service_catalog.csv',result)
+              status={'catalog_rows':info['service_count'],'self_tests':'passed','jobs':{}}
+              for p in sorted(inbox.glob('*'))[:50]:
+                  if not re.fullmatch(r'[a-zA-Z0-9_-]{1,64}\.(csv|json)',p.name): continue
+                  try:
+                      if p.is_symlink() or not p.is_file() or p.stat().st_size>1000000: raise ValueError()
+                      raw=p.read_bytes()
+                      key=hashlib.sha256(raw).hexdigest()
+                      name=p.stem+'-'+key[:16]+p.suffix
+                      src=raw.decode('utf-8-sig')
+                      if p.suffix=='.csv':
+                          value=clean(src)
+                          assert clean(value)==value
+                      else:
+                          value=json.dumps(audit(json.loads(src)),ensure_ascii=False,indent=2,sort_keys=True)
+                      save(name,value)
+                      status['jobs'][p.name]=dict(input_sha256=key,output=name,state='private_review')
+                  except (ValueError,KeyError,TypeError,csv.Error,RecursionError):
+                      status['jobs'][p.name]={'state':'invalid_input'}
+              save('status.json',json.dumps(status,sort_keys=True,indent=2))
+              print('Catalog and worker checks passed')
+          run()
+          PY
       - name: Collect unverified leads privately
         env:
           GH_TOKEN: ${{ github.token }}
@@ -222,8 +302,8 @@ jobs:
         working-directory: data
         run: |
           test "$(git rev-parse --show-toplevel)" = "$PWD"
-          git add -- reward_candidates.json platform_scan.json
-          git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Refresh private reward candidates" -- reward_candidates.json platform_scan.json
+          git add -- reward_candidates.json platform_scan.json work_results/
+          git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Refresh private reward candidates" -- reward_candidates.json platform_scan.json work_results/
           git push -q origin HEAD
   streams:
     if: github.event_name != 'push' && github.event.schedule != '17 */3 * * *'
