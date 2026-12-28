@@ -12,6 +12,9 @@ name: income
 # guard, 2026-12-15).
 
 on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/income.yml"]
   # Public repository: standard GitHub-hosted runners are free. Keep quick
   # checks lightweight and retain a 6-hour opportunity watch cadence.
   # The live catalog is the jfzg Render host; no stream here spends funds.
@@ -35,7 +38,31 @@ permissions:
   contents: read
 
 jobs:
+  access:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Verify repository access without changing data
+        env:
+          GH_TOKEN: ${{ secrets.DARWIN_DATA_TOKEN }}
+        run: |
+          set -eu
+          if [ -z "$GH_TOKEN" ]; then echo "::error::Missing DARWIN_DATA_TOKEN"; exit 1; fi
+          if ! gh api user --jq .login | grep -ixq ryder777777; then
+            echo "::error::Check token validity and account"; exit 1
+          fi
+          failed=0
+          for repo in darwin-core darwin-data; do
+            if gh api "repos/ryder777777/$repo/branches?per_page=1" --silent; then
+              echo "$repo read OK"
+            else
+              echo "::error::$repo read denied"; failed=1
+            fi
+          done
+          exit "$failed"
   streams:
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
