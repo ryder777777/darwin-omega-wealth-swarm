@@ -110,12 +110,81 @@ jobs:
           out.write_text(json.dumps(dict(checked=datetime.now(timezone.utc).isoformat(), candidates=leads), indent=2, sort_keys=True)+'\n')
           print('Unverified candidates:',len(leads))
           PY
+      - name: Check public job feeds without account tokens
+        run: |
+          python3 -I - <<'PY'
+          import concurrent.futures, json, pathlib, re, urllib.request, time
+          from datetime import datetime, timezone
+          feeds = {
+           'Himalayas':('https://himalayas.app/jobs/api?limit=20','jobs','himalayas.app'),
+           'Arbeitnow':('https://www.arbeitnow.com/api/job-board-api','data','arbeitnow.com'),
+           'Jobicy':('https://jobicy.com/api/jobs?count=50','jobs','jobicy.com'),
+          }
+          for company in ('gitlab','canonical'):
+              feeds['Greenhouse/'+company]=(f'https://boards-api.greenhouse.io/v1/boards/{company}/jobs','jobs','greenhouse.io')
+          for company in ('jumpcloud','ciandt'):
+              feeds['Lever/'+company]=(f'https://api.lever.co/v0/postings/{company}?mode=json','','lever.co')
+          for company in ('JobsForHumanity','Ubisoft'):
+              feeds['SmartRecruiters/'+company]=(f'https://api.smartrecruiters.com/v1/companies/{company}/postings?limit=100','content','smartrecruiters.com')
+          def parse(row, domain):
+              title = row.get('title') or row.get('name') or row.get('text') or row.get('jobTitle')
+              if not isinstance(title,str) or len(title)>240 or not re.search(r'\bQA\b|quality assurance|software test|locali[sz]ation|translat|proofread|data (?:entry|quality|clean|annotat)|technical writ|documentation|linguist', title,re.I):
+                  return
+              if re.search(r'security|crypto|trading|financial|pentest|exploit|malware|fraud|vulnerab',title,re.I):
+                  return
+              link = row.get('guid') or row.get('absolute_url') or row.get('hostedUrl') or row.get('ref') or row.get('url')
+              if not isinstance(link,str) or not re.fullmatch(r'https://(?:[a-z0-9-]+\.)*'+re.escape(domain)+r'/[^\s\\]+',link):
+                  return
+              loc=row.get('location') or {}
+              if isinstance(loc,dict):
+                  loc=loc.get('name') or loc.get('fullLocation') or loc.get('country')
+              geo=row.get('locationRestrictions') or row.get('jobGeo') or row.get('country') or loc or (row.get('categories') or {}).get('location','')
+              if isinstance(geo,list):
+                  geo=', '.join(geo)
+              if not isinstance(geo,str) or not (geo.lower()=='in' or re.search(r'\b(india|worldwide|anywhere|global)\b',geo,re.I)):
+                  return
+              expiry=row.get('expiryDate') or row.get('application_deadline')
+              if expiry:
+                  ts=float(expiry) if str(expiry).isdigit() else datetime.fromisoformat(expiry.replace('Z','+00:00')).timestamp()
+                  if ts<=time.time():
+                      return
+              return dict(title=title,source_url=link,location=geo[:200],expiry=expiry,verified=False)
+          def fetch(name):
+              url,key,domain=feeds[name]
+              try:
+                  req=urllib.request.Request(url,headers={'Accept':'application/json','User-Agent':'Darwin-Private-Job-Reader/1.0'})
+                  with urllib.request.urlopen(req,timeout=14) as r:
+                      data=json.loads(r.read(8000000))
+                  rows=data[key] if key else data
+                  if not isinstance(rows,list): raise ValueError()
+                  results={}
+                  invalid=0
+                  for row in rows:
+                      try:
+                          item=parse(row,domain)
+                          if item: results[item['source_url']]=item
+                      except (AttributeError,ValueError,TypeError,OverflowError):
+                          invalid+=1
+                  return dict(status='ok',scanned=len(rows),invalid=invalid,items=list(results.values()))
+              except Exception as e:
+                  return dict(status=type(e).__name__,scanned=0,items=[])
+          def main():
+              with concurrent.futures.ThreadPoolExecutor(3) as pool:
+                  reports=dict(zip(feeds,pool.map(fetch,feeds)))
+              out=pathlib.Path('data/platform_scan.json')
+              if out.is_symlink(): raise ValueError()
+              report=dict(checked=datetime.now(timezone.utc).isoformat(),mode='Discovery only. Verify eligibility and AI permission. No applications or payments.',sources=reports)
+              out.write_text(json.dumps(report,indent=2,sort_keys=True)+'\n')
+              print('Sources checked:',sum(x['status']=='ok' for x in reports.values()),'of',len(feeds))
+              print('Listings scanned:',sum(x['scanned'] for x in reports.values()))
+          if __name__=='__main__': main()
+          PY
       - name: Save private shortlist
         working-directory: data
         run: |
           test "$(git rev-parse --show-toplevel)" = "$PWD"
-          git add -- reward_candidates.json
-          git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Refresh private reward candidates" -- reward_candidates.json
+          git add -- reward_candidates.json platform_scan.json
+          git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Refresh private reward candidates" -- reward_candidates.json platform_scan.json
           git push -q origin HEAD
   streams:
     if: github.event_name != 'push' && github.event.schedule != '17 */3 * * *'
