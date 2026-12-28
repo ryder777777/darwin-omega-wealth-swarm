@@ -19,6 +19,7 @@ on:
   # checks lightweight and retain a 6-hour opportunity watch cadence.
   # The live catalog is the jfzg Render host; no stream here spends funds.
   schedule:
+    - cron: "17 */3 * * *" # private screening only
     - cron: "3,33 * * * *"   # catalog health, drafts and no-payment probe
     - cron: "53 5 * * *"   # content: weekly intel note refresh (~6 min/mo)
     - cron: "37 4 * * 1"   # pack: fingerprint pack rebuild (~2 min/mo)
@@ -61,8 +62,55 @@ jobs:
             fi
           done
           exit "$failed"
+  shortlist:
+    needs: access
+    if: ${{ !cancelled() && github.repository == 'ryder777777/darwin-omega-wealth-swarm' && (needs.access.result == 'success' || github.event.schedule == '17 */3 * * *') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: ryder777777/darwin-data
+          token: ${{ secrets.DARWIN_DATA_TOKEN }}
+          path: data
+      - name: Collect unverified leads privately
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, re, subprocess, time
+          from datetime import datetime, timezone
+          leads = {}
+          for topic in ['documentation', 'translation', '"data cleanup"', '"unit tests"']:
+              q = 'is:issue is:open no:assignee -author:ryder777777 in:title,body bounty ' + topic
+              raw = subprocess.check_output(['gh','api','-X','GET','search/issues','-f','q='+q,'-f','sort=updated','-f','per_page=50'], stderr=subprocess.DEVNULL)
+              for item in json.loads(raw)['items']:
+                  title = item['title']
+                  if re.search(r'proposal|security|exploit|vulnerab|pentest|cryptanal|trading|contest|hackathon|bug bounty', title, re.I):
+                      continue
+                  body = item.get('body') or ''
+                  if re.search(r'would you consider|terms requested|seeking sponsorship|AI (is )?(prohibited|forbidden|not allowed)', body, re.I):
+                      continue
+                  if not re.search(r'doc(s|umentation)|readme|translat|i18n|localiz|data cleanup|unit test',title,re.I):
+                      continue
+                  if not re.search(r'escrow|prefund|pre-funded|on merge|upon merge|auto.?pay',body,re.I):
+                      continue
+                  leads[item['html_url']] = dict(title=title, updated=item['updated_at'], verified=False)
+              time.sleep(3)
+          out = pathlib.Path('data/reward_candidates.json')
+          assert not out.is_symlink()
+          out.write_text(json.dumps(dict(checked=datetime.now(timezone.utc).isoformat(), candidates=leads), indent=2, sort_keys=True)+'\n')
+          print('Unverified candidates:',len(leads))
+          PY
+      - name: Save private shortlist
+        working-directory: data
+        run: |
+          test "$(git rev-parse --show-toplevel)" = "$PWD"
+          git add -- reward_candidates.json
+          git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Refresh private reward candidates" -- reward_candidates.json
+          git push -q origin HEAD
   streams:
-    if: github.event_name != 'push'
+    if: github.event_name != 'push' && github.event.schedule != '17 */3 * * *'
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
