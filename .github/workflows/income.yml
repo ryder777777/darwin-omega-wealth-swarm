@@ -238,6 +238,29 @@ jobs:
           from collections import Counter
           leads, seen, skipped, failures = {}, set(), Counter(), []
           topics = ['documentation','translation','"data cleanup"','"unit tests"','"on merge"','escrow','prefunded','"AI allowed"','localization','"automatic payout"','"paid automatically"','"funds held in escrow"','"no KYC"','"AI permitted"','"regression tests"','"broken links"','"duplicate rows"']
+          def issue_key(url):
+              m=re.fullmatch(r'https://github\.com/([\w.-]+/[\w.-]+)/issues/([1-9]\d*)/?',url,re.ASCII)
+              if not m or any(x in ('.','..') for x in m[1].split('/')):
+                  raise ValueError('invalid issue URL')
+              return m[1].lower(),int(m[2])
+
+          def priority_key(u):
+              row=leads[u]
+              missing=row['missing']
+              return (sum(k in missing for k in ('funding','merge','AI')),len(missing),
+                      -int(row['created'][:10].replace('-','')),row['comments'],u)
+
+          def pr_check(repo,number,pulls):
+              if pulls is None:
+                  return 'unknown',[]
+              refs=[]
+              for p in pulls:
+                  s=(p.get('title') or '')+'\n'+(p.get('body') or '')
+                  if re.search(r'(?<![\w/.-])#'+str(number)+r'\b|'+re.escape(repo)+r'(?:/issues/|#)'+str(number)+r'\b',s,re.I):
+                      refs.append(dict(pr=p['number'],commit=p['head']['sha'],state=p['state']))
+              return ('prior_reference' if refs else 'partial' if len(pulls)>=100 else 'no_reference_found'),refs
+
+
           now = datetime.now(timezone.utc)
           def check(item):
               title, body = item['title'], item.get('body') or ''
@@ -267,12 +290,15 @@ jobs:
 
               signals={'AI':r'\bai(?:[- ]assisted)? (?:is )?(?:allowed|permitted|welcome)','India':'worldwide|open to india|india eligible','funding':'pre[- ]?funded|funds held in escrow','merge':'automatic payout (?:on|upon) merge|paid automatically on merge','fees':'no fees|zero fees','KYC':'no kyc'}
               missing=[k for k,v in signals.items() if not re.search(v,detail,re.I)]
-              leads[item['html_url']]=dict(title=title,updated=item['updated_at'],missing=missing,verified=False,deadline_hint=deadline[1] if deadline else None,comments=item.get('comments',0))
-          for topic in topics:
-              q='is:issue is:open no:assignee -author:ryder777777 in:title,body bounty '+topic
+              leads[item['html_url']]=dict(created=item['created_at'],title=title,updated=item['updated_at'],missing=missing,verified=False,deadline_hint=deadline[1] if deadline else None,comments=item.get('comments',0))
+          extra=['"fixed reward" "on merge"','"paid automatically" "documentation"','"paid on merge" "tests"','"funds held in escrow" "translation"']
+          for topic in topics+extra:
+              q='is:issue is:open no:assignee -author:ryder777777 in:title,body '+('' if topic in extra else 'bounty ')+topic
               try:
-                  raw=subprocess.check_output(['gh','api','-X','GET','search/issues','-f','q='+q,'-f','sort=updated','-f','per_page=100'],stderr=subprocess.DEVNULL,timeout=15)
-                  rows=json.loads(raw)['items']
+                  raw=subprocess.check_output(['gh','api','-X','GET','search/issues','-f','q='+q,'-f','sort=created' if topic in extra else 'sort=updated','-f','per_page=100'],stderr=subprocess.DEVNULL,timeout=15)
+                  response=json.loads(raw)
+                  rows=response['items']
+                  if response.get('incomplete_results'): failures.append('partial: '+topic)
               except (subprocess.SubprocessError,ValueError,KeyError):
                   failures.append(topic)
                   time.sleep(4)
@@ -280,18 +306,38 @@ jobs:
               for row in rows:
                   try:
                       url=row['html_url']
-                      if url in seen: continue
-                      seen.add(url)
+                      key=issue_key(url)
+                      if key in seen: continue
+                      seen.add(key)
                       reason=check(row)
                       if reason: skipped[reason]+=1
                   except (ValueError,TypeError,KeyError,AttributeError):
                       skipped['invalid']+=1
               time.sleep(4)
-          if len(failures)==len(topics): raise RuntimeError('All searches unavailable')
+          if not seen and len(failures)==len(topics+extra): raise RuntimeError('All searches unavailable')
           out=pathlib.Path('data/reward_candidates.json')
           if out.is_symlink(): raise ValueError()
-          priority=sorted(leads,key=lambda u:(len(leads[u]['missing']),leads[u]['comments'],u))
-          out.write_text(json.dumps(dict(checked=now.isoformat(),candidates=leads,review_order=priority,unique=len(seen),skipped=skipped,failed_queries=failures),indent=2,sort_keys=True)+'\n')
+          cache={}
+          priority=[]
+          for url in sorted(leads,key=priority_key):
+              repo,num=issue_key(url)
+              if repo not in cache and len(cache)<8:
+                  cache[repo]=None
+                  try:
+                      page=json.loads(subprocess.check_output(['gh','api','repos/'+repo+'/pulls?state=all&sort=updated&direction=desc&per_page=100'],timeout=6,stderr=subprocess.DEVNULL))
+                      if isinstance(page,list):
+                          cache[repo]=page
+                  except (OSError,ValueError,subprocess.SubprocessError):
+                      pass
+              try:
+                  state,refs=pr_check(repo,num,cache.get(repo))
+              except (AttributeError,TypeError,KeyError):
+                  state,refs='unknown',[]
+              leads[url].update(pr_check=state,prior_work=refs)
+              if state=='no_reference_found':
+                  priority.append(url)
+          held=Counter(v['pr_check'] for v in leads.values() if v['pr_check']!='no_reference_found')
+          out.write_text(json.dumps(dict(checked=now.isoformat(),candidates=leads,review_order=priority,held_by_reason=held,unique=len(seen),skipped=skipped,failed_queries=failures),indent=2,sort_keys=True)+'\n')
           print('Unique issues:',len(seen),'Unverified leads:',len(leads),'Failed searches:',len(failures))
           PY
       - name: Check public job feeds without account tokens
