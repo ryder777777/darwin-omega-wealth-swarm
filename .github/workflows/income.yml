@@ -237,7 +237,7 @@ jobs:
           from datetime import datetime, timezone
           from collections import Counter
           leads, seen, skipped, failures = {}, set(), Counter(), []
-          topics = ['documentation','translation','"data cleanup"','"unit tests"','"on merge"','escrow','prefunded','"AI allowed"','localization']
+          topics = ['documentation','translation','"data cleanup"','"unit tests"','"on merge"','escrow','prefunded','"AI allowed"','localization','"automatic payout"','"paid automatically"','"funds held in escrow"','"no KYC"','"AI permitted"','"regression tests"','"broken links"','"duplicate rows"']
           now = datetime.now(timezone.utc)
           def check(item):
               title, body = item['title'], item.get('body') or ''
@@ -248,17 +248,23 @@ jobs:
                   return 'unconfirmed_author'
               if re.search(r'proposal|security|exploit|vulnerab|pentest|cryptanal|trading|contest|hackathon|bug bounty|offensive tooling|testnet|no monetary value|competition|wallet|malware',detail,re.I):
                   return 'excluded'
-              if not re.search(r'\bdocs?\b|documentation|readme|translat|i18n|locali[sz]|data (?:cleanup|cleaning)|deduplication|unit test|test coverage|test fixtures?|proofread|broken links?|changelog|csv|glossary|subtitles?|regression tests?',title,re.I):
+              if not re.search(r'\bdocs?\b|documentation|readme|translat|i18n|locali[sz]|data (?:cleanup|cleaning)|deduplication|unit test|test coverage|test fixtures?|proofread|broken links?|changelog|csv|glossary|subtitles?|regression tests?|locale files?|language packs?|remove duplicate rows|test cases?|snapshot tests?',detail,re.I):
                   return 'outside_scope'
-              if re.search(r'not (?:in )?escrow|unpaid|manual invoice|manual payout|not pre-?funded|no escrow|does not hold|how to claim.{0,60}comment|not funded|unfunded|already claimed|entry fee|requires? kyc|india excluded|would you consider|terms requested|seeking sponsorship|AI(?:[- ]assisted)? (?:is )?(?:prohibited|forbidden|not allowed)',detail,re.I|re.S):
+              if re.search(r'non[- ]escrow|not (?:in )?escrow|not (?:automatically )?paid on merge|no automatic payout|payment is not guaranteed|AI[- ]generated (?:work|submissions?|code) (?:is |are )?not allowed|manual payment|application required|unpaid|manual invoice|manual payout|not pre-?funded|no escrow|does not hold|how to claim.{0,60}comment|not funded|unfunded|already claimed|entry fee|requires? kyc|india excluded|would you consider|terms requested|seeking sponsorship|AI(?:[- ]assisted)? (?:is )?(?:prohibited|forbidden|not allowed)',detail,re.I|re.S):
                   return 'conflicting_terms'
               if not re.search(r'\$\s*[1-9]|\b[1-9][0-9.]*\s*(?:USD|USDC)\b',detail,re.I):
                   return 'no_price'
               if not re.search(r'escrow|pre[- ]?fund|on merge|upon merge|auto.?pay',detail,re.I):
                   return 'no_payment_terms'
               deadline = re.search(r'(?:deadline|due date|expires)[^\d]{0,35}(\d{4}-\d\d-\d\d)',detail,re.I)
-              if deadline and datetime.fromisoformat(deadline[1]).date()<now.date():
-                  return 'expired'
+              if deadline:
+                  try:
+                      due = datetime.fromisoformat(deadline[1]).date()
+                  except ValueError:
+                      return 'invalid_deadline'
+                  if due < now.date():
+                      return 'expired'
+
               signals={'AI':r'\bai(?:[- ]assisted)? (?:is )?(?:allowed|permitted|welcome)','India':'worldwide|open to india|india eligible','funding':'pre[- ]?funded|funds held in escrow','merge':'automatic payout (?:on|upon) merge|paid automatically on merge','fees':'no fees|zero fees','KYC':'no kyc'}
               missing=[k for k,v in signals.items() if not re.search(v,detail,re.I)]
               leads[item['html_url']]=dict(title=title,updated=item['updated_at'],missing=missing,verified=False,deadline_hint=deadline[1] if deadline else None,comments=item.get('comments',0))
