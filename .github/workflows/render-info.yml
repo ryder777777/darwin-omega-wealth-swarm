@@ -1,0 +1,42 @@
+name: render-info
+# Prints the Render service's repo/branch/build config (non-secret metadata only).
+# Exists to answer one question: why do darwin-core commits never show up in production?
+on:
+  workflow_dispatch:
+jobs:
+  info:
+    runs-on: ubuntu-latest
+    steps:
+      - name: GET /v1/services/{id}
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+        run: |
+          set -euo pipefail
+          : "${RENDER_API_KEY:?RENDER_API_KEY missing}"
+          SVC=srv-dcir0dhksfps739eedv0
+          curl -fsS -H "Authorization: Bearer $RENDER_API_KEY"                -H "Accept: application/json"                "https://api.render.com/v1/services/$SVC" -o svc.json
+          python3 - <<'PY'
+          import json
+          d = json.load(open("svc.json"))
+          for k in ["name","type","repo","branch","rootDir","buildCommand","startCommand",
+                    "autoDeploy","repoUrl","imagePath","dockerfilePath","suspended","serviceDetails"]:
+              if k in d and d[k] not in (None, ""):
+                  v = d[k]
+                  if k == "serviceDetails" and isinstance(v, dict):
+                      v = {kk: vv for kk, vv in v.items() if kk in ("url","env","plan","region","pullRequestPreviewsEnabled","healthCheckPath","runtime","repo","branch","buildCommand","startCommand")}
+                  print(f"{k}: {v}")
+          PY
+      - name: Latest deploys
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+        run: |
+          set -euo pipefail
+          curl -fsS -H "Authorization: Bearer $RENDER_API_KEY"                "https://api.render.com/v1/services/srv-dcir0dhksfps739eedv0/deploys?limit=5" -o dep.json
+          python3 - <<'PY'
+          import json
+          d = json.load(open("dep.json"))
+          for item in d:
+              x = item.get("deploy", item)
+              c = x.get("commit") or {}
+              print(f"{x.get('createdAt','')[:19]}  {x.get('status'):<12} commit={c.get('id','')[:8]} {str(c.get('message','')).splitlines()[:1]}")
+          PY
